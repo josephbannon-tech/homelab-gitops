@@ -204,11 +204,11 @@ kube-prometheus-stack:
     enabled: true
     # Textfile collector for the k3s node itself. The host-state script on
     # JBK8S01 writes to /var/lib/node_exporter/textfile_collector, which the
-    # pod sees through its read-only root mount. extraArgs replaces the chart
-    # default list, so the two filesystem excludes are repeated here unchanged.
+    # pod sees through its read-only root mount. Since prometheus-node-exporter
+    # 6.0.0 the two filesystem excludes live in the chart's own `defaultArgs`
+    # and are always rendered; repeating them here makes node-exporter exit
+    # with "flag cannot be repeated". Only additions belong in extraArgs.
     extraArgs:
-      - --collector.filesystem.mount-points-exclude=^/(dev|proc|sys|run/containerd/.+|var/lib/docker/.+|var/lib/kubelet/.+)($|/)
-      - --collector.filesystem.fs-types-exclude=^(autofs|binfmt_misc|bpf|cgroup2?|configfs|debugfs|devpts|devtmpfs|fusectl|hugetlbfs|iso9660|mqueue|nsfs|overlay|proc|procfs|pstore|rpc_pipefs|securityfs|selinuxfs|squashfs|sysfs|tracefs|erofs)$
       - --collector.textfile.directory=/host/root/var/lib/node_exporter/textfile_collector
 
   # k3s embeds these components — they don't expose standard metrics ports.

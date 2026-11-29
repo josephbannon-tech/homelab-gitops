@@ -508,6 +508,27 @@ kube-prometheus-stack:
                 impact: "SSD {{ $labels.device }} ({{ $labels.model_name }}) is near end of life. Once it crosses the manufacturer threshold the critical SmartDriveStatusFailed alert fires."
                 action: "Order the replacement now and plan an online swap of {{ $labels.device }} on JBSRV01; identify which pool or VM uses it first. This alert stays firing until the drive is replaced."
                 runbook_url: "https://github.com/josephbannon-tech/homelab-observability/blob/main/runbooks/alerts/smart-drive-warning.md"
+            # A drive that was reporting SMART data in the last 7 days and is
+            # not now, while the exporter itself is up. Keyed on serial, not
+            # device name, because sdX letters move across reboots. Fires for
+            # 7 days after a drive leaves, deliberately or not: silence it
+            # for a planned removal. Added after a pool member dropped off its
+            # SATA port on 2026-11-28 and no rule noticed.
+            - alert: DiskMissingFromHost
+              expr: |
+                count by (serial_number, model_name) (last_over_time(smartctl_device[7d]))
+                  unless count by (serial_number, model_name) (smartctl_device)
+                  and on () up{job="smartctl"} == 1
+              for: 10m
+              labels: {severity: critical, service: storage}
+              annotations:
+                summary: "Drive {{ $labels.model_name }} {{ $labels.serial_number }} has disappeared from JBSRV01"
+                host: "JBSRV01 (192.168.0.200)"
+                value: "serial {{ $labels.serial_number }} reported SMART data within 7 days and reports none now"
+                threshold: "a drive seen in the last 7 days is absent while smartctl_exporter is up, sustained 10m"
+                impact: "The hypervisor no longer sees this drive. If it is a passthrough member of a NAS pool, that pool has lost a member, and the NAS VM will not start after a host reboot until its config stops pointing at the drive."
+                action: "On JBSRV01: `lsblk -d -o NAME,MODEL,SERIAL` and `dmesg | grep -i ata` for link errors. Map the serial to its pool before touching anything. Do not reboot the host."
+                runbook_url: "https://github.com/josephbannon-tech/homelab-observability/blob/main/runbooks/alerts/disk-missing-from-host.md"
             - alert: SmartDriveStatusFailed
               expr: smartctl_device_smart_status == 0
               for: 5m
@@ -1008,9 +1029,42 @@ kube-prometheus-stack:
                 host: "{{ $labels.hostname }}"
                 value: "pool {{ $labels.zpool }} state = {{ $labels.state }}"
                 threshold: "any pool except boot-pool not ONLINE, sustained 5m"
-                impact: "Pool {{ $labels.zpool }} is not healthy. JBNAS_MEDIA is a stripe pool — DEGRADED there means data loss is imminent."
+                impact: "Pool {{ $labels.zpool }} is not healthy. Both data pools are single-parity RAIDZ1: DEGRADED means the next member failure loses the pool."
                 action: "Run `zpool status -v {{ $labels.zpool }}` on {{ $labels.hostname }} to triage."
                 runbook_url: "https://github.com/josephbannon-tech/homelab-observability/blob/main/runbooks/alerts/zfs-pool-not-online.md"
+            # Member-level health. On 2026-11-28 a raidz1 member FAULTED and
+            # the pool kept reporting ONLINE, so ZfsPoolNotOnline stayed quiet
+            # for 38 hours while the pool had no redundancy. The series comes
+            # from the host-state textfile script (one row of `zpool status`
+            # per series), because node_exporter exposes pool state only.
+            - alert: ZfsPoolMemberNotOnline
+              expr: homelab_zpool_vdev_online == 0
+              for: 5m
+              labels: {severity: critical, service: storage}
+              annotations:
+                summary: "ZFS member {{ $labels.vdev }} of {{ $labels.pool }} on {{ $labels.hostname }} is {{ $labels.state }}"
+                host: "{{ $labels.hostname }}"
+                value: "{{ $labels.pool }} / {{ $labels.vdev }} state = {{ $labels.state }}"
+                threshold: "any row of zpool status not ONLINE, sustained 5m"
+                impact: "Pool {{ $labels.pool }} has lost a member. On single-parity RAIDZ1 it now has no redundancy: one more member failure loses the pool. The pool itself may still report ONLINE."
+                action: "Run `zpool status -v {{ $labels.pool }}` on {{ $labels.hostname }}, map the member to a serial, then check on the hypervisor whether the disk is still on the bus. Do not reboot the hypervisor first: a VM with a missing passthrough disk will not start."
+                runbook_url: "https://github.com/josephbannon-tech/homelab-observability/blob/main/runbooks/alerts/zfs-pool-member-not-online.md"
+            # Errors on a member that is still ONLINE: the early warning.
+            # A member already not ONLINE is left to the alert above.
+            - alert: ZfsPoolMemberErrors
+              expr: |
+                homelab_zpool_vdev_errors > 0
+                  unless on (instance, pool, vdev) homelab_zpool_vdev_online == 0
+              for: 15m
+              labels: {severity: warning, service: storage}
+              annotations:
+                summary: "ZFS member {{ $labels.vdev }} of {{ $labels.pool }} on {{ $labels.hostname }} has {{ $value }} errors"
+                host: "{{ $labels.hostname }}"
+                value: "{{ $value }} read + write + checksum errors"
+                threshold: "any non-zero error count on an ONLINE member, sustained 15m"
+                impact: "ZFS is correcting errors on this member. It is still in the pool, but this is how a member looks shortly before it is faulted."
+                action: "Run `zpool status -v {{ $labels.pool }}` on {{ $labels.hostname }}, check the disk's SMART data and the hypervisor kernel log for link errors, then `zpool clear` only once the cause is known."
+                runbook_url: "https://github.com/josephbannon-tech/homelab-observability/blob/main/runbooks/alerts/zfs-pool-member-not-online.md"
 
     # Real user-facing Pi-hole DNS SLI via blackbox-exporter (charts/
     # prometheus-blackbox-exporter). SLI is probe_success{job="blackbox-dns-pihole"},

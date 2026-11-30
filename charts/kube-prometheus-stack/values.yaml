@@ -824,7 +824,8 @@ kube-prometheus-stack:
                 runbook_url: "https://github.com/josephbannon-tech/homelab-observability/blob/main/runbooks/alerts/promtail-not-shipping.md"
             # Watches the watchers: a script that stopped leaves its last file
             # exporting forever, and a host that was never enrolled exports
-            # nothing. Third branch covers the adlist script.
+            # nothing. Third branch covers the adlist script, fourth the
+            # TrueNAS alert-list script.
             - alert: HostStateStale
               expr: |
                 time() - homelab_host_state_last_run_timestamp_seconds > 1800
@@ -833,15 +834,17 @@ kube-prometheus-stack:
                   unless on (instance) homelab_host_state_last_run_timestamp_seconds)
                 or
                 time() - pihole_adlist_last_run_timestamp_seconds > 10800
+                or
+                time() - homelab_truenas_alerts_last_run_timestamp_seconds > 1800
               for: 15m
               labels: {severity: warning, service: platform}
               annotations:
                 summary: "Host-state metrics from {{ $labels.hostname }} are stale or missing"
                 host: "{{ $labels.hostname }} ({{ $labels.instance }})"
-                value: "host-state or adlist textfile not refreshed"
-                threshold: "host-state older than 30m, adlist older than 3h, or never written"
-                impact: "Reboot, failed-unit, Promtail and adlist alerts for {{ $labels.hostname }} are blind until the script runs again."
-                action: "On {{ $labels.hostname }}: `systemctl status host-state-textfile.timer` (TrueNAS: the cron job; DNS host: root's crontab for the adlist script). A new host needs the script installed."
+                value: "host-state, adlist or TrueNAS alert textfile not refreshed"
+                threshold: "host-state or TrueNAS alert list older than 30m, adlist older than 3h, or host-state never written"
+                impact: "Reboot, failed-unit, Promtail, adlist and TrueNAS alerts for {{ $labels.hostname }} are blind until the script runs again."
+                action: "On {{ $labels.hostname }}: `systemctl status host-state-textfile.timer` (TrueNAS: the two cron jobs; DNS host: root's crontab for the adlist script). A new host needs the script installed."
                 runbook_url: "https://github.com/josephbannon-tech/homelab-observability/blob/main/runbooks/alerts/host-state-stale.md"
             # status 3 = upstream unavailable, served from the local cache;
             # 4 = unavailable with no cache. min_over_time means every sample
@@ -1065,6 +1068,43 @@ kube-prometheus-stack:
                 impact: "ZFS is correcting errors on this member. It is still in the pool, but this is how a member looks shortly before it is faulted."
                 action: "Run `zpool status -v {{ $labels.pool }}` on {{ $labels.hostname }}, check the disk's SMART data and the hypervisor kernel log for link errors, then `zpool clear` only once the cause is known."
                 runbook_url: "https://github.com/josephbannon-tech/homelab-observability/blob/main/runbooks/alerts/zfs-pool-member-not-online.md"
+            # TrueNAS's own alert list, scraped by a cron script on the NAS
+            # into the textfile collector (one series per undismissed alert,
+            # INFO and NOTICE left out). The appliance raised the 2026-11-28
+            # fault itself within two minutes; its alert services had nowhere
+            # to send, so nobody saw it. This is the catch-all for whatever
+            # it flags that no rule here covers: a failed task, a certificate,
+            # the boot pool, a SMART test. A VolumeStatus alert is dropped
+            # while a ZfsPool* alert fires for the same host, so one fault
+            # is one page.
+            - alert: TrueNasAlertCritical
+              expr: |
+                homelab_truenas_alert{level=~"CRITICAL|ALERT|EMERGENCY"}
+                  unless on (hostname, klass)
+                    (homelab_truenas_alert{klass="VolumeStatus"}
+                      and on (hostname) ALERTS{alertname=~"ZfsPool(NotOnline|MemberNotOnline)", alertstate="firing"})
+              for: 10m
+              labels: {severity: critical, service: storage}
+              annotations:
+                summary: "TrueNAS on {{ $labels.hostname }} reports {{ $labels.level }}: {{ $labels.klass }}"
+                host: "{{ $labels.hostname }} ({{ $labels.instance }})"
+                value: "{{ $labels.text }}"
+                threshold: "an undismissed TrueNAS alert at CRITICAL or above, sustained 10m (list read every 5m)"
+                impact: "The appliance has flagged a fault that no specific rule here has claimed. Treat it as real until read."
+                action: "Read the full alert in the TrueNAS UI (bell icon) or `midclt call alert.list` on {{ $labels.hostname }}. Fix the cause; dismiss only what is understood."
+                runbook_url: "https://github.com/josephbannon-tech/homelab-observability/blob/main/runbooks/alerts/truenas-alert.md"
+            - alert: TrueNasAlertWarning
+              expr: homelab_truenas_alert{level=~"WARNING|ERROR"}
+              for: 30m
+              labels: {severity: warning, service: storage}
+              annotations:
+                summary: "TrueNAS on {{ $labels.hostname }} reports {{ $labels.level }}: {{ $labels.klass }}"
+                host: "{{ $labels.hostname }} ({{ $labels.instance }})"
+                value: "{{ $labels.text }}"
+                threshold: "an undismissed TrueNAS alert at WARNING or ERROR, sustained 30m (list read every 5m)"
+                impact: "Usually a failed task or a housekeeping problem. Nothing is down yet."
+                action: "Read the full alert in the TrueNAS UI (bell icon) or `midclt call alert.list` on {{ $labels.hostname }}. Fix or dismiss it; a dismissed alert leaves the metric."
+                runbook_url: "https://github.com/josephbannon-tech/homelab-observability/blob/main/runbooks/alerts/truenas-alert.md"
 
     # Real user-facing Pi-hole DNS SLI via blackbox-exporter (charts/
     # prometheus-blackbox-exporter). SLI is probe_success{job="blackbox-dns-pihole"},

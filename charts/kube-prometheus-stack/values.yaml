@@ -1410,6 +1410,20 @@ kube-prometheus-stack:
                 impact: "Phone calendar and task lists stop syncing (DAVx5 / Tasks.org keep their local copy and retry). Shared shopping list edits queue on the device."
                 action: "`kubectl -n pim get pods,svc`; `curl -sI http://192.168.0.207:30232/.web/`; pod logs. Data is on PVC radicale-data; nightly archive in JBNAS01 backups/radicale/. Host doc: docs/jbk8s01.md."
                 runbook_url: "https://github.com/josephbannon-tech/homelab-observability/blob/main/runbooks/alerts/radicale-down.md"
+            # The recipes toolset runs outside the cluster (systemd on JBVM02).
+            # A crash is SystemdUnitFailed's; this is the hang.
+            - alert: PimToolsRecipesDown
+              expr: probe_success{job="blackbox-pim-tools-recipes"} == 0
+              for: 10m
+              labels: {severity: warning, service: pim}
+              annotations:
+                summary: "pim-tools recipes server not answering /health for 10m"
+                host: "JBVM02 (192.168.0.203:9083)"
+                value: "probe_success = 0"
+                threshold: "probe_success == 0 for 10m (probe every 60s)"
+                impact: "The chat cannot search recipes, read the weekly plan or push ingredients to the shopping list. Calendar and task tools are a different server and keep working."
+                action: "On JBVM02: `systemctl status pim-tools-recipes`, `curl -s -m 5 localhost:9083/health`, `journalctl -u pim-tools-recipes -n 50`. Restart the unit if it is active and silent."
+                runbook_url: "https://github.com/josephbannon-tech/homelab-observability/blob/main/runbooks/alerts/pim-tools-recipes-down.md"
 
     # PVC capacity (added 2026-10-01 with Immich, the pattern the cluster
     # lacked). Honest scope note: for local-path PVCs kubelet reports the

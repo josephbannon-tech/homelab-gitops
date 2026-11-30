@@ -1,0 +1,26 @@
+# pim-tools recipes toolset availability. This instance runs as a systemd
+# service on JBVM02 (:9083), next to the recipe files it serves, and the chat
+# brain reaches it over MCP. /health needs no bearer, so the probe carries no
+# secret. SystemdUnitFailed already covers a crash; this covers a process that
+# holds the port and answers nothing. PimToolsRecipesDown (kube-prometheus-stack
+# values.yaml, pim.alerts group) fires after 10m.
+apiVersion: monitoring.coreos.com/v1
+kind: Probe
+metadata:
+  name: pim-tools-recipes-http
+  namespace: monitoring
+  labels:
+    app: prometheus-blackbox-exporter
+    release: kube-prometheus-stack
+spec:
+  jobName: blackbox-pim-tools-recipes
+  interval: 60s
+  module: http_2xx
+  prober:
+    url: prometheus-blackbox-exporter.monitoring.svc:9115
+  targets:
+    staticConfig:
+      static:
+        - http://192.168.0.203:9083/health
+      labels:
+        role: pim

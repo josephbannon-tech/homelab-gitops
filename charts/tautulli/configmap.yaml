@@ -11,7 +11,12 @@ data:
   # container substitutes __API_KEY__ and __PMS_TOKEN__ from secrets and writes
   # this to the PVC only if no config.ini exists yet; thereafter Tautulli owns
   # the file. pms_identifier is the Shield's machineIdentifier from
-  # GET /identity (372c77f...), captured 2026-06-13.
+  # GET /identity (b194494b...), read 2026-11-30. The server took a new
+  # identity when it was rebuilt on 2026-10-09; the running config.ini was
+  # corrected on the PVC that week, and this seed kept the retired value, so
+  # a rebuild from Git would have come up pointing at a server that no longer
+  # exists. A seed that is only read on first boot drifts unnoticed: when the
+  # live file changes, change this one in the same sitting.
   config.ini.tmpl: |
     [General]
     first_run_complete = 1
@@ -21,7 +26,7 @@ data:
     [PMS]
     pms_ip = 192.168.0.202
     pms_port = 32400
-    pms_identifier = 372c77f36fc3f10048d30d1bbc0fbc5a1f237f5c
+    pms_identifier = b194494b94fc5cea925032833553917113add82b
     pms_name = NvidiaShield
     pms_ssl = 0
     pms_is_remote = 0

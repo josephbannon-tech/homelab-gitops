@@ -759,6 +759,22 @@ kube-prometheus-stack:
                 impact: "The docs-drift counts on the dashboard are frozen. Stale documentation goes unnoticed until the next quarterly audit."
                 action: "Check `systemctl status docs-lint.timer docs-lint.service` on JBVM02."
                 runbook_url: "https://github.com/josephbannon-tech/homelab-observability/blob/main/runbooks/alerts/docs-lint-stale.md"
+            # The counts themselves. Held back until the baseline reached zero
+            # (17 dead anchors until 2026-11-30): against a standing baseline
+            # `> 0` fires forever and teaches everyone to ignore it. 26h means
+            # a finding survived a full day and the nightly run after it.
+            - alert: DocsLintFindings
+              expr: sum by (hostname, kind) (homelab_docs_lint_findings) > 0
+              for: 26h
+              labels: {severity: warning, service: platform}
+              annotations:
+                summary: "Docs lint: {{ $value }} {{ $labels.kind }} finding(s) for over a day"
+                host: "JBVM02 (192.168.0.203)"
+                value: "{{ $value }} findings of kind {{ $labels.kind }}"
+                threshold: "any finding kind above zero for 26h (nightly run)"
+                impact: "The knowledge base has drifted from the estate: a follow-up outside the queue, a host doc edited without a live check, or a dead link. Small now, expensive at the next rebuild."
+                action: "On JBVM02: `python3 scripts/docs-lint.py` in the homelab folder lists each finding with file and line."
+                runbook_url: "https://github.com/josephbannon-tech/homelab-observability/blob/main/runbooks/alerts/docs-lint-stale.md#docslintfindings"
 
     # Host state. One script per host writes a small textfile every 5 minutes
     # (reboot pending, failed systemd units, Promtail's sent-entries counter,

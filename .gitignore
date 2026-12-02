@@ -4,3 +4,6 @@
 charts/*/charts/
 charts/*/Chart.lock
 *.tgz
+
+# Local Claude Code settings (machine-specific permissions, never published)
+.claude/settings.local.json

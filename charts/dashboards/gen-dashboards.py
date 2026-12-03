@@ -805,6 +805,11 @@ BACKUP_JOBS = [
      "Time since the Immich Postgres dump (albums, people, favourites) "
      "last landed on the NAS and passed its integrity check. Expected "
      "daily — red at ~50h means photo metadata is unprotected."),
+    ('name="vaultwarden-backup"',             "Vaultwarden",        90000, 180000,
+     "Time since the Vaultwarden archive (password vault database, "
+     "attachments, server keys) last landed on the NAS and passed its "
+     "integrity check. Expected daily. Red at ~50h means new passwords "
+     "exist only on the cluster disk and the client devices."),
 ]
 
 def backup_age_stat(id, title, selector, x, y, w, h, yellow_s, red_s,

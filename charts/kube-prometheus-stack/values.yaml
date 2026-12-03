@@ -1466,6 +1466,21 @@ kube-prometheus-stack:
                 impact: "Phone calendar and task lists stop syncing (DAVx5 / Tasks.org keep their local copy and retry). Shared shopping list edits queue on the device."
                 action: "`kubectl -n pim get pods,svc`; `curl -sI http://192.168.0.207:30232/.web/`; pod logs. Data is on PVC radicale-data; nightly archive in JBNAS01 backups/radicale/. Host doc: docs/jbk8s01.md."
                 runbook_url: "https://github.com/josephbannon-tech/homelab-observability/blob/main/runbooks/alerts/radicale-down.md"
+            # Password vault. Clients keep a readable offline copy, so this
+            # is a warning: nothing is lost while it is down, but no new or
+            # changed entry syncs.
+            - alert: VaultwardenDown
+              expr: probe_success{job="blackbox-vaultwarden"} == 0
+              for: 10m
+              labels: {severity: warning, service: vault}
+              annotations:
+                summary: "Vaultwarden (password vault) not answering /alive for 10m"
+                host: "JBK8S01 (ns vaultwarden, Service vaultwarden:80)"
+                value: "probe_success = 0"
+                threshold: "probe_success == 0 for 10m (probe every 60s, in-cluster)"
+                impact: "Phone and browser clients fall back to their offline copy: existing passwords still fill, new or edited entries do not save or sync. A fresh login on a new device fails."
+                action: "`kubectl -n vaultwarden get pods,svc,networkpolicy`; pod logs (bad config stops startup since 1.37.5). Data is on PVC vaultwarden-data; nightly archive in JBNAS01 backups/vaultwarden/. Do not delete the PVC. Host doc: docs/jbk8s01.md."
+                runbook_url: "https://github.com/josephbannon-tech/homelab-observability/blob/main/runbooks/alerts/vaultwarden-down.md"
             # The recipes toolset runs outside the cluster (systemd on JBVM02).
             # A crash is SystemdUnitFailed's; this is the hang.
             - alert: PimToolsRecipesDown

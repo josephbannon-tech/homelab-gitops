@@ -1,0 +1,37 @@
+# Who may open a connection to the vault. Two callers, nothing else:
+#   1. 192.168.0.203, the VM whose `tailscale serve` terminates TLS and
+#      forwards to the NodePort. Every phone and desktop client arrives
+#      through it.
+#   2. The blackbox exporter, for the availability probe.
+# A NodePort is otherwise open to the whole LAN, and so to every device on
+# the tailnet through the subnet router. Enforced by k3s's built-in network
+# policy controller. Verified before merge in a scratch namespace: the front
+# and the probe got 200, two other LAN hosts and a pod in another namespace
+# timed out, the kubelet's readiness probe kept passing.
+# Not covered: a process on the node itself (node-local traffic is always
+# admitted).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: vaultwarden-ingress
+  namespace: vaultwarden
+  labels:
+    app: vaultwarden
+spec:
+  podSelector:
+    matchLabels:
+      app: vaultwarden
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - ipBlock:
+            cidr: 192.168.0.203/32
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus-blackbox-exporter
+      ports:
+        - protocol: TCP
+          port: 8080

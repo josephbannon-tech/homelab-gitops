@@ -485,6 +485,37 @@ kube-prometheus-stack:
                 impact: "Drive {{ $labels.device }} ({{ $labels.model_name }}) shows real media wear or damage. Left unattended this trends toward drive failure and data loss."
                 action: "Run `smartctl -a /dev/{{ $labels.device }}` on JBSRV01 to confirm the trend before planning replacement."
                 runbook_url: "https://github.com/josephbannon-tech/homelab-observability/blob/main/runbooks/alerts/smart-drive-warning.md"
+            # SATA SSDs count uncorrectable reads in attribute 187
+            # (Reported_Uncorrect), not in the three attributes above. Found
+            # 2026-12-03: a worn SSD had reached 211 with nothing raised. The
+            # rule fires on growth over a day, not on the absolute value: the
+            # counter never resets, so `> 0` would fire for the drive's life.
+            # Joined to smartctl_device and matched on serial, because device
+            # letters move between boots and a bare offset comparison would
+            # compare two different drives.
+            - alert: SmartUncorrectableErrorsRising
+              expr: |
+                (
+                  max by (serial_number, model_name, device) (
+                    smartctl_device_attribute{attribute_name="Reported_Uncorrect",attribute_value_type="raw"}
+                    * on (instance, device) group_left (serial_number, model_name) smartctl_device
+                  )
+                  - on (serial_number) group_left ()
+                  max by (serial_number) (
+                    smartctl_device_attribute{attribute_name="Reported_Uncorrect",attribute_value_type="raw"} offset 1d
+                    * on (instance, device) group_left (serial_number) smartctl_device offset 1d
+                  )
+                ) > 0
+              for: 10m
+              labels: {severity: warning, service: storage}
+              annotations:
+                summary: "Uncorrectable errors rising on {{ $labels.device }} (+{{ $value }} in 24h)"
+                host: "JBSRV01 (192.168.0.200)"
+                value: "Reported_Uncorrect up {{ $value }} in 24h"
+                threshold: "any increase over 24h, sustained 10m"
+                impact: "Drive {{ $labels.device }} ({{ $labels.model_name }}) returned reads it could not correct. Redundancy repaired them if the pool is healthy; the drive is on its way out."
+                action: "Run `smartctl -a /dev/{{ $labels.device }}` on JBSRV01, check the pool for errors on that member, and plan the replacement."
+                runbook_url: "https://github.com/josephbannon-tech/homelab-observability/blob/main/runbooks/alerts/smart-drive-warning.md"
             # Threshold is relative to the drive's own vendor threshold, not a
             # fixed number. Until 2026-11-23 this was `value < 5`, but the SK
             # hynix SC308 reports SSD_Life_Left with a vendor pre-fail

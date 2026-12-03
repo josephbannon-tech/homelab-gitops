@@ -1,0 +1,23 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: vaultwarden
+  namespace: vaultwarden
+  labels:
+    app: vaultwarden
+spec:
+  # NodePort so the HTTPS front (tailscale serve on the operations VM) can
+  # reach the pod. Plain HTTP on the LAN leg; the Bitwarden clients only ever
+  # see the HTTPS name. Never public.
+  type: NodePort
+  # Local keeps the caller's source address (no SNAT), which is what lets the
+  # NetworkPolicy admit one LAN host and refuse the rest. Single node, so
+  # there is no "wrong node" to land on.
+  externalTrafficPolicy: Local
+  selector:
+    app: vaultwarden
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      nodePort: 30082

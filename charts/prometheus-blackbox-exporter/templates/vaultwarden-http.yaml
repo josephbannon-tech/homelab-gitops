@@ -1,0 +1,27 @@
+# Vaultwarden availability (the self-hosted password vault). Probes /alive on
+# the Service from inside the cluster. Unlike the other probes this one does
+# not take the NodePort path: the vault's NetworkPolicy admits the exporter's
+# pod and one LAN host, and a NodePort call from a pod arrives with the
+# node's address. Known gap: the HTTPS front outside the cluster is not
+# probed, so "vault up, front down" is invisible here.
+# Backed by VaultwardenDown (warning, 10m) in kube-prometheus-stack values.
+apiVersion: monitoring.coreos.com/v1
+kind: Probe
+metadata:
+  name: vaultwarden-http
+  namespace: monitoring
+  labels:
+    app: prometheus-blackbox-exporter
+    release: kube-prometheus-stack
+spec:
+  jobName: blackbox-vaultwarden
+  interval: 60s
+  module: http_2xx
+  prober:
+    url: prometheus-blackbox-exporter.monitoring.svc:9115
+  targets:
+    staticConfig:
+      static:
+        - http://vaultwarden.vaultwarden.svc/alive
+      labels:
+        role: vault

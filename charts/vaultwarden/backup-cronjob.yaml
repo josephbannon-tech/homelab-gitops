@@ -1,0 +1,176 @@
+# Nightly backup of the password vault to the NAS.
+#
+# Two containers, one shared emptyDir (the open-webui pattern):
+#   1. init "dump": SQLite online backup of db.sqlite3 (consistent under WAL
+#      while the server keeps writing), PRAGMA integrity_check on the copy,
+#      then a tar of the copy, attachments/, the server's RSA key files and
+#      config.json if present. A plain file copy of a live SQLite database
+#      can be torn; the online backup cannot. icon_cache/ and tmp/ are
+#      derivable and stay out.
+#      Vaultwarden has its own `backup` command, but it always writes beside
+#      the live database, which would need this job to hold the vault volume
+#      read-write. A stock Python image does the same copy from a read-only
+#      mount.
+#   2. "ship": streams the archive over SSH to a forced command on the NAS
+#      (nas-backup-receive.sh vaultwarden). The NAS verifies the tarball and
+#      only then writes
+#      backup_last_success_timestamp_seconds{name="vaultwarden-backup"}, so
+#      BackupHeartbeatStale covers the whole chain with no new rule.
+#
+# What is in the archive: the vault as the server holds it, which is
+# ciphertext under the user's master password, plus metadata in clear (the
+# account e-mail, item counts, timestamps). The RSA keys sign login tokens;
+# restoring them keeps logged-in clients valid.
+# 02:55: after the other nightly archives, before the off-site run (03:15).
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: vaultwarden-backup
+  namespace: vaultwarden
+  labels:
+    app: vaultwarden
+spec:
+  schedule: "55 2 * * *"
+  timeZone: "Europe/London"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 600
+      template:
+        metadata:
+          # Not app=vaultwarden: these pods must not match the Service
+          # selector or the NetworkPolicy.
+          labels:
+            app: vaultwarden-backup
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          securityContext:
+            seccompProfile:
+              type: RuntimeDefault
+          initContainers:
+            - name: dump
+              # Standard library only (sqlite3, tarfile). Digest-pinned
+              # 2026-12-03 (3.14-alpine3.24).
+              image: python:3.14-alpine3.24@sha256:5862d971d1f0ae26b258cefa4e893556b1d3aba81bd2ff30888704ad378bab67
+              imagePullPolicy: IfNotPresent
+              command: ["python3", "-c"]
+              args:
+                - |
+                  import glob, os, sqlite3, sys, tarfile, time
+                  SRC, OUT = "/data", "/work"
+                  stamp = time.strftime("%Y%m%d-%H%M")
+                  copy = os.path.join(OUT, "db.sqlite3")
+                  src = sqlite3.connect("file:%s/db.sqlite3?mode=ro" % SRC, uri=True)
+                  dst = sqlite3.connect(copy)
+                  src.backup(dst)
+                  src.close()
+                  verdict = dst.execute("PRAGMA integrity_check").fetchone()[0]
+                  users = dst.execute("SELECT count(*) FROM users").fetchone()[0]
+                  ciphers = dst.execute("SELECT count(*) FROM ciphers").fetchone()[0]
+                  dst.close()
+                  if verdict != "ok":
+                      sys.exit("dump: integrity_check on the copy returned %r, aborting" % verdict)
+                  name = "vaultwarden-%s.tar.gz" % stamp
+                  with tarfile.open(os.path.join(OUT, name), "w:gz") as tar:
+                      tar.add(copy, arcname="db.sqlite3")
+                      for path in sorted(glob.glob(os.path.join(SRC, "rsa_key*"))):
+                          tar.add(path, arcname=os.path.basename(path))
+                      for item in ("attachments", "config.json"):
+                          path = os.path.join(SRC, item)
+                          if os.path.exists(path):
+                              tar.add(path, arcname=item)
+                  os.remove(copy)
+                  with open(os.path.join(OUT, "STAMP"), "w") as fh:
+                      fh.write(stamp)
+                  print("dump: %s, %d bytes, %d users, %d items" % (
+                      name, os.path.getsize(os.path.join(OUT, name)), users, ciphers))
+              env:
+                - name: TZ
+                  value: "Europe/London"
+              securityContext:
+                runAsNonRoot: true
+                runAsUser: 1000
+                runAsGroup: 1000
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+                limits:
+                  cpu: 500m
+                  memory: 256Mi
+              volumeMounts:
+                - name: data
+                  mountPath: /data
+                  readOnly: true
+                - name: work
+                  mountPath: /work
+          containers:
+            - name: ship
+              # Alpine + OpenSSH client (same image and digest as the other
+              # backup jobs).
+              image: docker.io/instrumentisto/rsync-ssh:alpine3.23-r3@sha256:6cbad37c2fbdca4ac7ad9d1c1bb8990af9efd4dc76321b349935876cbb1e9e4a
+              imagePullPolicy: IfNotPresent
+              command: ["/bin/sh", "-c"]
+              args:
+                - |
+                  set -eu
+                  STAMP=$(cat /work/STAMP)
+                  ssh -i /ssh/id_ed25519 \
+                      -o UserKnownHostsFile=/ssh/known_hosts \
+                      -o StrictHostKeyChecking=yes \
+                      -o IdentitiesOnly=yes \
+                      -o BatchMode=yes \
+                      root@192.168.0.201 "$STAMP" \
+                      < "/work/vaultwarden-${STAMP}.tar.gz"
+              env:
+                - name: HOME
+                  value: /tmp
+              # Root inside the container: the OpenSSH client fatals on a uid
+              # with no passwd entry and the key must be 0400. Caps dropped,
+              # read-only rootfs, no vault volume mounted here.
+              securityContext:
+                runAsUser: 0
+                runAsGroup: 0
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+                limits:
+                  cpu: 500m
+                  memory: 256Mi
+              volumeMounts:
+                - name: work
+                  mountPath: /work
+                  readOnly: true
+                - name: ssh
+                  mountPath: /ssh
+                  readOnly: true
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: data
+              persistentVolumeClaim:
+                claimName: vaultwarden-data
+                readOnly: true
+            - name: work
+              emptyDir:
+                sizeLimit: 1Gi
+            - name: tmp
+              emptyDir:
+                sizeLimit: 16Mi
+            - name: ssh
+              secret:
+                secretName: vaultwarden-backup-ssh
+                defaultMode: 0400

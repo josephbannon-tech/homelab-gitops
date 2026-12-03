@@ -1751,6 +1751,72 @@ data:
         },
         {
           "id": 30,
+          "title": "Vaultwarden",
+          "type": "stat",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "description": "Time since the Vaultwarden archive (password vault database, attachments, server keys) last landed on the NAS and passed its integrity check. Expected daily. Red at ~50h means new passwords exist only on the cluster disk and the client devices.",
+          "gridPos": {
+            "x": 4,
+            "y": 59,
+            "w": 4,
+            "h": 4
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "",
+              "values": false
+            },
+            "colorMode": "background",
+            "graphMode": "none",
+            "justifyMode": "auto",
+            "orientation": "auto",
+            "textMode": "auto"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "dtdurations",
+              "mappings": [],
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  },
+                  {
+                    "color": "yellow",
+                    "value": 90000
+                  },
+                  {
+                    "color": "red",
+                    "value": 180000
+                  }
+                ]
+              }
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${datasource}"
+              },
+              "expr": "clamp_min(time() - backup_last_success_timestamp_seconds{name=\"vaultwarden-backup\"}, 0)",
+              "instant": true,
+              "legendFormat": "",
+              "refId": "A"
+            }
+          ]
+        },
+        {
+          "id": 30,
           "title": "Textfile scrape error (any host)",
           "type": "stat",
           "datasource": {

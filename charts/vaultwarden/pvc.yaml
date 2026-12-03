@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: vaultwarden-data
+  namespace: vaultwarden
+  labels:
+    app: vaultwarden
+spec:
+  storageClassName: local-path
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      # SQLite database, attachments and the server's RSA keys. One user's
+      # vault is a few MB; attachments are the only thing that grows.
+      storage: 1Gi

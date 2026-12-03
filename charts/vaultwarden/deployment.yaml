@@ -1,0 +1,102 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vaultwarden
+  namespace: vaultwarden
+  labels:
+    app: vaultwarden
+spec:
+  replicas: 1
+  # SQLite on a RWO PVC; one writer only.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: vaultwarden
+  template:
+    metadata:
+      labels:
+        app: vaultwarden
+    spec:
+      # The image defaults to root on port 80. It runs fully non-root on a
+      # read-only root filesystem once the port is above 1024 (tested with
+      # this digest); fsGroup keeps the PVC writable.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      # The server calls no Kubernetes API.
+      automountServiceAccountToken: false
+      containers:
+        - name: vaultwarden
+          # Pinned by digest 2026-12-03 (1.37.5, published 2026-11-01).
+          image: vaultwarden/server:1.37.5-alpine@sha256:bbe684a02d6b0db54256ff88eac9754f4519284a7b26314afc241fd7d0918191
+          env:
+            - name: ROCKET_PORT
+              value: "8080"
+            # The HTTPS address the clients use. Required: attachment links
+            # and the web vault are built from it. Held in a SealedSecret so
+            # the tailnet name stays out of a public repo.
+            - name: DOMAIN
+              valueFrom:
+                secretKeyRef:
+                  name: vaultwarden-domain
+                  key: DOMAIN
+            # Open for the first boot only, so the one account can be
+            # created. A follow-up change sets this to "false".
+            - name: SIGNUPS_ALLOWED
+              value: "true"
+            # Single user: no invitations, no Send links (they would resolve
+            # on the tailnet only), no emergency access (needs outbound mail
+            # and a second user), no password hint on the login page.
+            - name: INVITATIONS_ALLOWED
+              value: "false"
+            - name: SENDS_ALLOWED
+              value: "false"
+            - name: EMERGENCY_ACCESS_ALLOWED
+              value: "false"
+            - name: SHOW_PASSWORD_HINT
+              value: "false"
+            # No push relay through Bitwarden's servers. Desktop and browser
+            # sync live over the websocket on this port; the phone syncs when
+            # opened.
+            - name: PUSH_ENABLED
+              value: "false"
+            # The HTTPS front sets X-Forwarded-For; without this every login
+            # is rate-limited and logged as the front's address.
+            - name: IP_HEADER
+              value: "X-Forwarded-For"
+            # ADMIN_TOKEN is deliberately unset: /admin then answers "The
+            # admin panel is disabled". Settings live in this manifest.
+            - name: TZ
+              value: "Europe/London"
+          ports:
+            - name: http
+              containerPort: 8080
+          resources:
+            requests:
+              cpu: 10m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          readinessProbe:
+            httpGet:
+              path: /alive
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: vaultwarden-data

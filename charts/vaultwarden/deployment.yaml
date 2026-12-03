@@ -45,10 +45,10 @@ spec:
                 secretKeyRef:
                   name: vaultwarden-domain
                   key: DOMAIN
-            # Open for the first boot only, so the one account can be
-            # created. A follow-up change sets this to "false".
+            # Closed. It was open for the first boot so the one account
+            # could be created; a new account now needs this flipped in Git.
             - name: SIGNUPS_ALLOWED
-              value: "true"
+              value: "false"
             # Single user: no invitations, no Send links (they would resolve
             # on the tailnet only), no emergency access (needs outbound mail
             # and a second user), no password hint on the login page.

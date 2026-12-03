@@ -14,7 +14,7 @@ Bitwarden apps and browser extensions. Plain YAML, same shape as
 | NodePort fenced by a NetworkPolicy | A NodePort is reachable from the whole LAN. The policy admits the HTTPS front's address and the blackbox exporter pod, nothing else. `externalTrafficPolicy: Local` stops kube-proxy rewriting the source address, which is what makes an `ipBlock` rule meaningful |
 | HTTPS address in a SealedSecret | `DOMAIN` contains the tailnet name, which stays out of a public repo |
 | Admin panel off | `ADMIN_TOKEN` is unset. Settings are environment variables in the manifest, reviewed in Git; the panel would be a second login to guard |
-| Sign-up closed after the first account | `SIGNUPS_ALLOWED` is `true` for the first boot only |
+| Sign-up closed | `SIGNUPS_ALLOWED` was `true` for the first boot only, so the one account could be created |
 | Invitations, Send, emergency access, push relay off | Single user, no outbound mail, and Send links would resolve on the tailnet only. Without the relay the phone syncs when opened; desktop and browser sync live over the websocket |
 | Non-root, read-only root filesystem | The image defaults to root on port 80; with `ROCKET_PORT` above 1024 it needs neither |
 | ArgoCD ignores `/spec/replicas` | A restore needs the app held at zero without self-heal putting it back |

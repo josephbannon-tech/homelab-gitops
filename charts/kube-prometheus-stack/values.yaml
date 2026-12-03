@@ -1466,6 +1466,37 @@ kube-prometheus-stack:
                 impact: "Phone calendar and task lists stop syncing (DAVx5 / Tasks.org keep their local copy and retry). Shared shopping list edits queue on the device."
                 action: "`kubectl -n pim get pods,svc`; `curl -sI http://192.168.0.207:30232/.web/`; pod logs. Data is on PVC radicale-data; nightly archive in JBNAS01 backups/radicale/. Host doc: docs/jbk8s01.md."
                 runbook_url: "https://github.com/josephbannon-tech/homelab-observability/blob/main/runbooks/alerts/radicale-down.md"
+            # The TLS fronts (tailscale serve on the operations VM) that the
+            # phone chat and the password vault are reached through. The
+            # blackbox probes test the backends and cannot reach a tailnet
+            # name, so a script on that VM checks each front and exports the
+            # result. Third clause: the check itself stopped running.
+            - alert: HttpsFrontDown
+              expr: |
+                homelab_https_front_up == 0
+                or on (hostname) (time() - homelab_https_fronts_last_run_timestamp_seconds > 900)
+              for: 10m
+              labels: {severity: warning, service: platform}
+              annotations:
+                summary: "HTTPS front {{ $labels.front }} on {{ $labels.hostname }} down, or its check stale, for 10m"
+                host: "{{ $labels.hostname }} (tailscale serve)"
+                value: "homelab_https_front_up = 0, or last run older than 15m"
+                threshold: "front answers non-200 for 10m (checked every 2m), or no check run for 15m"
+                impact: "Front chat: the installed phone app cannot load. Front vault: Bitwarden clients cannot sync or log in and fall back to their offline copy. The backends may be healthy; check their own alerts."
+                action: "On the host: `tailscale serve status` (both rules present?), `systemctl status tailscaled https-fronts-textfile.timer`, then curl the front by its tailnet name. Re-add a lost rule from the host doc's rebuild step."
+                runbook_url: "https://github.com/josephbannon-tech/homelab-observability/blob/main/runbooks/alerts/https-front-down.md"
+            - alert: HttpsFrontCertExpiring
+              expr: homelab_https_front_cert_days_left < 14
+              for: 1h
+              labels: {severity: warning, service: platform}
+              annotations:
+                summary: "Certificate for HTTPS front {{ $labels.front }} on {{ $labels.hostname }} expires in {{ $value }} days"
+                host: "{{ $labels.hostname }} (tailscale serve)"
+                value: "{{ $value }} days left"
+                threshold: "under 14 days for 1h (tailscaled renews about 30 days out)"
+                impact: "None yet. At zero the phone app and the Bitwarden clients refuse the connection."
+                action: "`tailscale cert` status in `journalctl -u tailscaled | grep -i cert`; confirm HTTPS certificates are still enabled for the tailnet in the admin console."
+                runbook_url: "https://github.com/josephbannon-tech/homelab-observability/blob/main/runbooks/alerts/https-front-down.md"
             # Password vault. Clients keep a readable offline copy, so this
             # is a warning: nothing is lost while it is down, but no new or
             # changed entry syncs.

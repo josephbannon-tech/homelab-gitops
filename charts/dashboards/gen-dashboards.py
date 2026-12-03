@@ -812,6 +812,10 @@ BACKUP_JOBS = [
      "exist only on the cluster disk and the client devices."),
 ]
 
+assert len(BACKUP_JOBS) <= 23, "BACKUP_JOBS tiles would run past panel id 39"
+# First grid row below the backup tiles (6 tiles per row, 4 high, from y=44).
+BACKUP_META_Y = 44 + (-(-len(BACKUP_JOBS) // 6)) * 4
+
 def backup_age_stat(id, title, selector, x, y, w, h, yellow_s, red_s,
                     description=""):
     """Stat tile showing seconds since last backup heartbeat. Clamp guards
@@ -944,15 +948,24 @@ capacity_panels = [
     # Meta-tile separates "textfile dir missing or unreadable" from "all
     # backups failed simultaneously". Without it the backup tiles above light
     # red in unison and the real cause hides.
-    # ids 17..29 are reserved for BACKUP_JOBS tiles (room for 13 jobs).
-    stat(30, "Textfile scrape error (any host)",
+    # ids 17..39 are reserved for BACKUP_JOBS tiles (room for 23 jobs), and
+    # the meta row sits below however many tile rows there are. The 14th
+    # job (2026-12-03) ran into the old fixed id 30 and y=52.
+    stat(40, "Textfile scrape error (any host)",
          'max(node_textfile_scrape_error{job="node-exporter-external"})',
-         "short", 0, 52, 6, 4, thresholds=ZERO_GREEN_ONE_RED,
+         "short", 0, BACKUP_META_Y, 6, 4, thresholds=ZERO_GREEN_ONE_RED,
          description="1 if any host's node-exporter textfile collector is "
                      "broken or unreadable. Disambiguates 'textfile dir "
                      "missing' from 'all backups genuinely failed' — the "
                      "former lights every backup tile red at once."),
-    text_panel(31, "Residual gaps", CAP_BACKUP_GAPS, 6, 52, 18, 4,
+    stat(42, "Docs lint findings",
+         'sum(homelab_docs_lint_findings) or vector(0)',
+         "short", 6, BACKUP_META_Y, 4, 4, thresholds=ZERO_GREEN_ONE_RED,
+         description="Open findings from the nightly knowledge-base lint "
+                     "(stale verification dates, dead anchors, follow-ups "
+                     "that never reached the queue). Expected 0. Backed by "
+                     "the DocsLintFindings alert."),
+    text_panel(41, "Residual gaps", CAP_BACKUP_GAPS, 10, BACKUP_META_Y, 14, 4,
                description="Backup/DR coverage gaps not visible in the "
                            "heartbeat tiles above — single-copy paths and "
                            "single-parity pools."),

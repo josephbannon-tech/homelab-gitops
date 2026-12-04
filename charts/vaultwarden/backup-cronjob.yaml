@@ -5,8 +5,13 @@
 #      while the server keeps writing), PRAGMA integrity_check on the copy,
 #      then a tar of the copy, attachments/, the server's RSA key files and
 #      config.json if present. A plain file copy of a live SQLite database
-#      can be torn; the online backup cannot. icon_cache/ and tmp/ are
-#      derivable and stay out.
+#      can be torn; the online backup cannot. tmp/ stays out.
+#      icon_cache/ is derivable but goes in: after a restore onto an empty
+#      volume the server re-fetched an icon for every site in the vault, and
+#      that burst of lookups got the whole node rate-limited by the LAN
+#      resolver (2026-12-04). Its files are added one by one and a file that
+#      changes or vanishes mid-read is skipped, so the cache can never fail
+#      the backup of the vault itself.
 #      Vaultwarden has its own `backup` command, but it always writes beside
 #      the live database, which would need this job to hold the vault volume
 #      read-write. A stock Python image does the same copy from a read-only
@@ -83,11 +88,18 @@ spec:
                           path = os.path.join(SRC, item)
                           if os.path.exists(path):
                               tar.add(path, arcname=item)
+                      icons = skipped = 0
+                      for path in sorted(glob.glob(os.path.join(SRC, "icon_cache", "*"))):
+                          try:
+                              tar.add(path, arcname="icon_cache/" + os.path.basename(path), recursive=False)
+                              icons += 1
+                          except OSError:
+                              skipped += 1
                   os.remove(copy)
                   with open(os.path.join(OUT, "STAMP"), "w") as fh:
                       fh.write(stamp)
-                  print("dump: %s, %d bytes, %d users, %d items" % (
-                      name, os.path.getsize(os.path.join(OUT, name)), users, ciphers))
+                  print("dump: %s, %d bytes, %d users, %d items, %d icon files (%d skipped)" % (
+                      name, os.path.getsize(os.path.join(OUT, name)), users, ciphers, icons, skipped))
               env:
                 - name: TZ
                   value: "Europe/London"

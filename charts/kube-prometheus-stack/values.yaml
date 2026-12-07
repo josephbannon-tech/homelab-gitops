@@ -849,6 +849,26 @@ kube-prometheus-stack:
                 impact: "Whatever {{ $labels.unit }} does on {{ $labels.hostname }} is not happening. A timer-driven unit will fail again on its next run."
                 action: "`systemctl status {{ $labels.unit }}` and `journalctl -u {{ $labels.unit }} -n 50` on {{ $labels.hostname }}. Fix the cause, then `systemctl reset-failed {{ $labels.unit }}`."
                 runbook_url: "https://github.com/josephbannon-tech/homelab-observability/blob/main/runbooks/alerts/systemd-unit-failed.md"
+            # The alerting path failing quietly. Proxmox logs a notification it
+            # could not send and tells nobody: on 2026-12-06 the notice of a
+            # failed backup was rejected by the webhook (HTTP 400, body over
+            # Discord's 2000 characters) and only the task log knew. The
+            # script counts those journal lines over a trailing 24h, so this
+            # fires at once and clears a day after the last failure. It
+            # reaches the same channel by a different sender (Alertmanager),
+            # which is the point: the message Proxmox lost is announced by
+            # something that did not lose it.
+            - alert: PveNotificationLost
+              expr: homelab_pve_notification_failed_24h > 0
+              labels: {severity: warning, service: platform}
+              annotations:
+                summary: "Proxmox on {{ $labels.hostname }} could not send {{ $value }} notification(s) via {{ $labels.target }} in the last 24h"
+                host: "{{ $labels.hostname }} ({{ $labels.instance }})"
+                value: "{{ $value }} failed send(s) to target {{ $labels.target }}"
+                threshold: "any failed send in the last 24h"
+                impact: "A host-level event (a failed backup, usually) was raised and nobody was told. The event itself is still unread."
+                action: "On {{ $labels.hostname }}: `journalctl --since=-24h | grep 'could not notify via target'` for the time and the HTTP status, then `grep -rl 'could not notify' /var/log/pve/tasks/` and read that task log: it holds what the notification was about. Status 400 from Discord means the body passed 2000 characters."
+                runbook_url: "https://github.com/josephbannon-tech/homelab-observability/blob/main/runbooks/alerts/pve-notification-lost.md"
             # Two cases: the counter stopped moving, or Promtail does not
             # answer at all (the script then writes no counter). The script
             # logs one journal line per run, so a healthy host always has

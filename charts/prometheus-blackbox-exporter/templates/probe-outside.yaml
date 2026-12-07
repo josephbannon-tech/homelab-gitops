@@ -1,0 +1,40 @@
+# Probe CRD: the same household DNS lookup as probe.yaml, sent from a second
+# vantage point. The prober here is a blackbox exporter on another LAN host
+# (192.168.0.203), so the query reaches Pi-hole from a different client
+# address than the cluster's.
+#
+# Why: Pi-hole rate-limits per client address, and every pod on this node
+# leaves with the node's address. A DNS burst from any workload gets the
+# whole node refused, the in-cluster probe with it, and PiholeDnsBurnFast
+# then pages for a household outage that no household device sees
+# (2026-12-04: a 260-item vault import, 98 s of refusals, one false critical).
+#
+# Produces probe_success{job="blackbox-dns-pihole-jbvm02"}. The job name is
+# deliberately not "blackbox-dns-pihole": the SLO recording rules select that
+# job exactly and must keep measuring one vantage point. This series only
+# qualifies the alert (see pihole-dns-real-sli in kube-prometheus-stack).
+#
+# The module is defined in that host's own blackbox config, not in this
+# chart's values. Keep the two dns_pihole definitions identical.
+apiVersion: monitoring.coreos.com/v1
+kind: Probe
+metadata:
+  name: pihole-dns-jbvm02
+  namespace: monitoring
+  labels:
+    app: prometheus-blackbox-exporter
+    release: kube-prometheus-stack
+spec:
+  jobName: blackbox-dns-pihole-jbvm02
+  interval: 30s
+  module: dns_pihole
+  prober:
+    url: 192.168.0.203:9115
+  targets:
+    staticConfig:
+      static:
+        - 192.168.0.205:53
+      labels:
+        hostname: JBDNS01
+        role: dns
+        vantage: jbvm02

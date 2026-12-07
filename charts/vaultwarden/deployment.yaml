@@ -69,6 +69,12 @@ spec:
             # is rate-limited and logged as the front's address.
             - name: IP_HEADER
               value: "X-Forwarded-For"
+            # The server does not fetch website icons. After a 260-item
+            # import it looked up every site at once, and the LAN resolver's
+            # per-client rate limit then refused all DNS from this node for
+            # 98 s. Icons already in icon_cache/ are still served.
+            - name: DISABLE_ICON_DOWNLOAD
+              value: "true"
             # ADMIN_TOKEN is deliberately unset: /admin then answers "The
             # admin panel is disabled". Settings live in this manifest.
             - name: TZ

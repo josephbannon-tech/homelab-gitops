@@ -1180,18 +1180,69 @@ kube-prometheus-stack:
             # Critical: this is the household-impacting signal. Unlike the
             # exporter-only PiholeExporterWedged (warning), failure here means
             # real DNS is broken for every device on the LAN.
+            #
+            # Two vantage points since 2026-12-07. The burn rate is still
+            # computed from the in-cluster probe alone, but the alert stands
+            # down when a second probe, sent from another LAN host
+            # (job blackbox-dns-pihole-jbvm02), has not failed once in the
+            # same 5m. Pi-hole rate-limits per client address and every pod
+            # shares the node's, so a cluster-side DNS burst fails the
+            # in-cluster probe while the household resolves normally; that
+            # case is PiholeDnsClusterOnly below, a warning.
+            #
+            # `unless` fails safe: with the second series absent (exporter
+            # down, scrape failing) nothing is subtracted and this alert
+            # behaves as it did with one probe.
             - alert: PiholeDnsBurnFast
-              expr: slo:pihole_dns:burn_rate:1h > 14.4 and slo:pihole_dns:burn_rate:5m > 14.4
+              expr: |
+                (slo:pihole_dns:burn_rate:1h > 14.4 and slo:pihole_dns:burn_rate:5m > 14.4)
+                unless on()
+                (min_over_time(probe_success{job="blackbox-dns-pihole-jbvm02"}[5m]) == 1)
               for: 2m
               labels: {severity: critical, service: pihole}
               annotations:
-                summary: "household DNS unreachable (blackbox dns_pihole probe to 192.168.0.205:53)"
+                summary: "household DNS unreachable (dns_pihole probe to 192.168.0.205:53 failing from the cluster, and the second vantage point does not contradict it)"
                 host: "JBDNS01 (192.168.0.205)"
                 value: "{{ $value | printf \"%.1f\" }}x error-budget burn rate (1h window)"
                 threshold: "fast burn >14.4x, sustained 2m"
                 impact: "Real user-facing DNS is failing — every device on the LAN cannot resolve names. This is the household-impacting signal, independent of the pihole-exporter scrape."
                 action: "1) `dig @192.168.0.205 +short google.com` from another host; 2) `systemctl status pihole-FTL` on JBDNS01; 3) check upstream resolvers in the Pi-hole admin UI; 4) verify JBDNS01 networking."
                 runbook_url: "https://github.com/josephbannon-tech/homelab-observability/blob/main/runbooks/alerts/pihole-dns-burn.md"
+
+            # The case PiholeDnsBurnFast now stands down for: the cluster's
+            # lookups fail while another LAN host's succeed. Cluster DNS is
+            # down for real (image pulls, webhooks and outbound calls from
+            # pods fail), the household is not affected.
+            - alert: PiholeDnsClusterOnly
+              expr: |
+                avg_over_time(probe_success{job="blackbox-dns-pihole"}[5m]) < 0.9
+                and on()
+                (min_over_time(probe_success{job="blackbox-dns-pihole-jbvm02"}[5m]) == 1)
+              for: 1m
+              labels: {severity: warning, service: pihole}
+              annotations:
+                summary: "DNS lookups fail from the cluster node only; the household resolver answers other clients"
+                host: "JBK8S01 (192.168.0.207) as a client of JBDNS01 (192.168.0.205)"
+                value: "{{ $value | humanizePercentage }} of in-cluster probes succeeded over 5m"
+                threshold: "in-cluster success below 90% over 5m while the second vantage point saw no failure, sustained 1m"
+                impact: "Pods cannot resolve names. Household devices are not affected."
+                action: "On JBDNS01: `grep -i rate-limiting /var/log/pihole/FTL.log | tail`. A line naming 192.168.0.207 means a workload on the node burst past the per-client limit; it clears by itself when the burst ends. Find the workload in the Pi-hole query log before raising the limit."
+                runbook_url: "https://github.com/josephbannon-tech/homelab-observability/blob/main/runbooks/alerts/pihole-dns-burn.md#piholednsclusteronly"
+
+            # Without the second series the critical alert is back to one
+            # vantage point and can page falsely again. Say so.
+            - alert: PiholeDnsSecondVantageDown
+              expr: absent(probe_success{job="blackbox-dns-pihole-jbvm02"})
+              for: 15m
+              labels: {severity: warning, service: pihole}
+              annotations:
+                summary: "the second DNS vantage point (blackbox exporter on JBVM02) returns no data"
+                host: "JBVM02 (192.168.0.203:9115)"
+                value: "no probe_success series for job blackbox-dns-pihole-jbvm02"
+                threshold: "series absent for 15m"
+                impact: "No user impact. PiholeDnsBurnFast falls back to the in-cluster probe alone, so a cluster-side DNS burst can page as a household outage."
+                action: "On JBVM02: `systemctl status prometheus-blackbox-exporter`, then `curl 'http://192.168.0.203:9115/probe?module=dns_pihole&target=192.168.0.205:53'`."
+                runbook_url: "https://github.com/josephbannon-tech/homelab-observability/blob/main/runbooks/alerts/pihole-dns-burn.md#piholednssecondvantagedown"
 
     # Real user-facing Plex SLI via blackbox-exporter (charts/
     # prometheus-blackbox-exporter, module http_plex, Probe plex-http). SLI is

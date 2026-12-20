@@ -30,7 +30,7 @@ spec:
           # Built by github.com/josephbannon-tech/homelab-pim-tools CI (ruff,
           # pytest, Trivy HIGH/CRITICAL gate) and pinned here by digest, so a
           # rebuild never changes what runs without a reviewed commit.
-          image: ghcr.io/josephbannon-tech/homelab-pim-tools:sha-85831c9a8b296a7fcefdddf79361fbafaed3f7f3@sha256:a25e8ebd3946116810a800899be7edf733de4beddd6e5dc4b2581d8d3dc2d9fe
+          image: ghcr.io/josephbannon-tech/homelab-pim-tools:sha-f744a19fe646a860661615a6acf70f4f6fbaa7fd@sha256:73d582486af78eccd1bb0bd078b9905d886af95eb5180491491889e5e5d697b7
           ports:
             - name: http
               containerPort: 8000

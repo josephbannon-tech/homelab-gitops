@@ -15,4 +15,7 @@ Step 2 of the personal data layer plan in the private homelab docs.
   `pim-tools.pim.svc:8000`) and MCP (Streamable HTTP at `/mcp`) for headless
   Claude Code on JBVM02 via NodePort 30800. The NodePort exists because the
   MCP client is outside the cluster; it was withheld until the token landed.
+- Sweep heartbeat (v0.13.1): `servicemonitor.yaml` scrapes `/metrics`, and
+  `PimToolsSweepStale` fires when the background pass over the chores list has
+  not completed for 15 minutes. The pass can die while `/health` stays green.
 - Stateless: nothing to back up. Radicale holds the data.

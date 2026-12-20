@@ -1628,6 +1628,26 @@ kube-prometheus-stack:
                 impact: "The chat cannot search recipes, read the weekly plan or push ingredients to the shopping list. Calendar and task tools are a different server and keep working."
                 action: "On JBVM02: `systemctl status pim-tools-recipes`, `curl -s -m 5 localhost:9083/health`, `journalctl -u pim-tools-recipes -n 50`. Restart the unit if it is active and silent."
                 runbook_url: "https://github.com/josephbannon-tech/homelab-observability/blob/main/runbooks/alerts/pim-tools-recipes-down.md"
+            # The background pass that reschedules jobs ticked on a phone.
+            # It can stop while /health and every tool call stay green (it
+            # did, at start-up, in December 2026), so it reports the time of
+            # its last clean pass and this rule watches the age. A pass is
+            # due every 300 s; the gauge reads 0 until the first one, which
+            # the `for` absorbs after a restart.
+            - alert: PimToolsSweepStale
+              expr: |
+                (time() - pim_tools_sweep_last_success_timestamp_seconds{job="pim-tools"}) > 900
+                and pim_tools_sweep_enabled{job="pim-tools"} == 1
+              for: 10m
+              labels: {severity: warning, service: pim}
+              annotations:
+                summary: "pim-tools background sweep has not completed a clean pass for 15m"
+                host: "JBK8S01 (ns pim, Deployment pim-tools)"
+                value: "{{ $value | humanizeDuration }} since the last clean pass"
+                threshold: "over 900s for 10m (a pass is due every 300s)"
+                impact: "Chores ticked on the phone are not rescheduled and a pause ticked on the phone is not released, until the next chat read of the list. Chat tool calls keep working. No data is lost."
+                action: "`kubectl -n pim logs deploy/pim-tools | grep -A8 sweep`; `curl -s http://192.168.0.207:30800/metrics`. Failures climbing: check Radicale. Counters frozen: `kubectl -n pim rollout restart deploy/pim-tools` and keep the logs."
+                runbook_url: "https://github.com/josephbannon-tech/homelab-observability/blob/main/runbooks/alerts/pim-tools-sweep-stale.md"
 
     # PVC capacity (added 2026-10-01 with Immich, the pattern the cluster
     # lacked). Honest scope note: for local-path PVCs kubelet reports the

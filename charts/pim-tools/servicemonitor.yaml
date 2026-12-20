@@ -1,0 +1,35 @@
+# The sweep heartbeat (pim-tools v0.13.1). /health says the process answers;
+# it cannot say whether the background pass over the lists of repeating jobs
+# is still running. That pass died at start-up twice in December 2026 (the
+# CalDAV server not answering yet after a node reboot) while every probe was
+# green. /metrics is open like /health and holds four numbers, so the scrape
+# carries no token. Backed by PimToolsSweepStale in kube-prometheus-stack
+# values.
+#
+# Do not merge on an image older than v0.13.1: /metrics answers 401 there and
+# the target reads down.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: pim-tools
+  namespace: monitoring
+  labels:
+    app: pim-tools
+    release: kube-prometheus-stack
+spec:
+  namespaceSelector:
+    matchNames: [pim]
+  selector:
+    matchLabels:
+      app: pim-tools
+  endpoints:
+    - port: http
+      interval: 60s
+      path: /metrics
+      relabelings:
+        - targetLabel: job
+          replacement: pim-tools
+        - targetLabel: hostname
+          replacement: JBK8S01
+        - targetLabel: role
+          replacement: pim

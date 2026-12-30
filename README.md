@@ -443,6 +443,7 @@ kubectl apply -f bootstrap/root-app.yaml
 |-------------|-----------|---------------|
 | argocd | argocd | Helm umbrella |
 | sealed-secrets | kube-system | Helm umbrella |
+| coredns-custom | kube-system | Plain YAML (ConfigMap) |
 | kube-prometheus-stack | monitoring | Helm umbrella |
 | pve-exporter | monitoring | Plain YAML |
 | pihole-exporter | monitoring | Plain YAML |

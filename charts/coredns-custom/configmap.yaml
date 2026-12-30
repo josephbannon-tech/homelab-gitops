@@ -1,0 +1,31 @@
+# Extra CoreDNS server block, loaded by the k3s-packaged CoreDNS through its
+# `import /etc/coredns/custom/*.server` line (the Deployment mounts this
+# ConfigMap as an optional volume, so k3s itself never creates or owns it).
+#
+# Why: the node's resolv.conf carries the search domain `prod`, and kubelet
+# appends the node's search list to every pod's. With `ndots:5`, a pod asking
+# for `github.com` first tries `github.com.prod` (A and AAAA). CoreDNS has no
+# zone for `prod`, so those queries were forwarded to the household resolver,
+# which answered NXDOMAIN every time. Half of the cluster's upstream DNS
+# traffic was this, and a burst of it once tripped the resolver's per-client
+# rate limit, which then refused every query from the node.
+#
+# What: answer the whole `prod` zone with NXDOMAIN inside the cluster. The
+# client moves on to the bare name exactly as before; the upstream resolver
+# never sees the junk half. Nothing real lives under `prod`.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: coredns-custom
+  namespace: kube-system
+  labels:
+    app.kubernetes.io/name: coredns-custom
+    app.kubernetes.io/part-of: cluster-dns
+data:
+  prod.server: |
+    prod:53 {
+        errors
+        template ANY ANY {
+            rcode NXDOMAIN
+        }
+    }

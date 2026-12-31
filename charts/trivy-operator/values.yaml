@@ -62,6 +62,16 @@ trivy-operator:
         cpu: 500m
         memory: 1Gi
     timeout: "10m0s"
+    # A scan pod runs one Trivy process per container of the workload, all
+    # on the same cache directory. The default filesystem cache (BoltDB) lets
+    # one process in at a time; the others give up after five seconds with
+    # "cache may be in use by another process", so every workload with more
+    # than one container got a report for one of them only. The memory
+    # backend has no lock. Nothing is lost: the cache lived in the pod's
+    # emptyDir and died with it either way.
+    configFile:
+      cache:
+        backend: memory
     # Reports keep every finding, fixable or not. Filtering by "has a fix"
     # belongs in the alert rules, so the record stays complete.
     ignoreUnfixed: false

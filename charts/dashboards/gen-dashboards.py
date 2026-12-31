@@ -1278,6 +1278,203 @@ alerts_overview_panels = [
                            "accumulating."),
 ]
 
+# ── Security: image vulnerabilities (Trivy Operator) ─────────────────────────
+# Counts come from trivy_image_vulnerabilities (one series per image and
+# severity). The list comes from trivy_vulnerability_id (one series per
+# finding), which the operator only exports with metricsVulnIdEnabled.
+
+SEC_NS_VAR = {
+    "name": "namespace", "type": "query", "datasource": DS,
+    "query": "label_values(trivy_image_vulnerabilities, namespace)",
+    "current": {}, "refresh": 2, "includeAll": True, "allValue": ".*",
+    "multi": True, "label": "Namespace", "hide": 0, "sort": 1,
+}
+
+SEC_SEVERITY_VAR = {
+    "name": "severity", "type": "custom", "label": "Severity", "hide": 0,
+    "query": "Critical,High,Medium,Low,Unknown",
+    "options": [{"text": s, "value": s, "selected": s in ("Critical", "High")}
+                for s in ("Critical", "High", "Medium", "Low", "Unknown")],
+    "current": {"text": ["Critical", "High"], "value": ["Critical", "High"]},
+    "includeAll": False, "multi": True,
+}
+
+SEC_FIX_VAR = {
+    "name": "fix", "type": "custom", "label": "Fix", "hide": 0,
+    "query": "Any : .*,Fix available : .+",
+    "options": [{"text": "Any", "value": ".*", "selected": True},
+                {"text": "Fix available", "value": ".+", "selected": False}],
+    "current": {"text": "Any", "value": ".*"},
+    "includeAll": False, "multi": False,
+}
+
+_SEC_SEL = 'namespace=~"$namespace"'
+
+def _sev_total(sev):
+    return ('sum(trivy_image_vulnerabilities{severity="%s", %s}) or vector(0)'
+            % (sev, _SEC_SEL))
+
+def _sev_by_image(sev):
+    return ('sum by (namespace, image_repository, image_tag) '
+            '(trivy_image_vulnerabilities{severity="%s", %s})' % (sev, _SEC_SEL))
+
+def _count_thresh(color):
+    return {"mode": "absolute",
+            "steps": [{"color": "green", "value": None},
+                      {"color": color, "value": 1}]}
+
+_SEVERITY_CELL = [
+    {"id": "custom.cellOptions", "value": {"type": "color-text"}},
+    {"id": "mappings", "value": [{"type": "value", "options": {
+        "Critical": {"color": "red", "text": "CRITICAL", "index": 0},
+        "High": {"color": "orange", "text": "HIGH", "index": 1},
+        "Medium": {"color": "yellow", "text": "MEDIUM", "index": 2},
+        "Low": {"color": "blue", "text": "LOW", "index": 3},
+        "Unknown": {"color": "text", "text": "UNKNOWN", "index": 4},
+    }}]},
+]
+
+def _sec_image_table(id, x, y, w, h):
+    sevs = ["Critical", "High", "Medium", "Low"]
+    refs = ["A", "B", "C", "D"]
+    return {
+        "id": id, "title": "Findings by image", "type": "table",
+        "datasource": DS,
+        "description": "One row per image and namespace. An image used by "
+                       "several workloads is counted once per workload, so "
+                       "read the columns as ranking, not as an exact count "
+                       "of distinct CVEs.",
+        "gridPos": {"x": x, "y": y, "w": w, "h": h},
+        "options": {"showHeader": True,
+                    "sortBy": [{"displayName": "Critical", "desc": True}]},
+        "targets": [t_table(_sev_by_image(s), ref=r)
+                    for s, r in zip(sevs, refs)],
+        "transformations": [
+            {"id": "merge", "options": {}},
+            {"id": "organize", "options": {
+                "excludeByName": {"Time": True},
+                "renameByName": dict(
+                    {"namespace": "Namespace", "image_repository": "Image",
+                     "image_tag": "Tag"},
+                    **{"Value #%s" % r: s for s, r in zip(sevs, refs)}),
+                "indexByName": {"namespace": 0, "image_repository": 1,
+                                "image_tag": 2, "Value #A": 3, "Value #B": 4,
+                                "Value #C": 5, "Value #D": 6},
+            }},
+        ],
+        "fieldConfig": {
+            "defaults": {"custom": {"align": "auto", "filterable": True}},
+            "overrides": [
+                {"matcher": {"id": "byName", "options": name},
+                 "properties": [
+                     {"id": "custom.cellOptions",
+                      "value": {"type": "color-text"}},
+                     {"id": "thresholds", "value": _count_thresh(color)},
+                     {"id": "custom.width", "value": 90}]}
+                for name, color in (("Critical", "red"), ("High", "orange"))
+            ],
+        },
+    }
+
+_VULN_HIDE = ["Time", "__name__", "Value", "container", "endpoint", "instance",
+              "job", "pod", "service", "name", "resource_kind",
+              "image_registry", "image_digest", "class", "package_type",
+              "pkg_path", "target", "published_date", "last_modified_date",
+              "container_name"]
+
+def _sec_vuln_table(id, x, y, w, h):
+    expr = ('trivy_vulnerability_id{%s, severity=~"${severity:regex}", '
+            'fixed_version=~"${fix:raw}"}' % _SEC_SEL)
+    order = ["severity", "vuln_score", "vuln_id", "resource",
+             "installed_version", "fixed_version", "image_repository",
+             "image_tag", "namespace", "resource_name", "vuln_title"]
+    return {
+        "id": id, "title": "Vulnerabilities", "type": "table",
+        "datasource": DS,
+        "description": "One row per finding, per workload. Filter with the "
+                       "Severity, Fix and Namespace pickers above or the "
+                       "column filters. 'Fixed in' is empty when no fixed "
+                       "version has been published. The CVE link goes to the "
+                       "NVD entry and only resolves for CVE identifiers.",
+        "gridPos": {"x": x, "y": y, "w": w, "h": h},
+        "options": {"showHeader": True,
+                    "sortBy": [{"displayName": "Score", "desc": True}]},
+        "targets": [t_table(expr)],
+        "transformations": [
+            {"id": "organize", "options": {
+                "excludeByName": {n: True for n in _VULN_HIDE},
+                "renameByName": {
+                    "severity": "Severity", "vuln_score": "Score",
+                    "vuln_id": "CVE", "resource": "Package",
+                    "installed_version": "Installed",
+                    "fixed_version": "Fixed in",
+                    "image_repository": "Image", "image_tag": "Tag",
+                    "namespace": "Namespace", "resource_name": "Workload",
+                    "vuln_title": "Title"},
+                "indexByName": {n: i for i, n in enumerate(order)},
+            }},
+            {"id": "convertFieldType", "options": {"conversions": [
+                {"targetField": "Score", "destinationType": "number"}]}},
+        ],
+        "fieldConfig": {
+            "defaults": {"custom": {"align": "auto", "filterable": True}},
+            "overrides": [
+                {"matcher": {"id": "byName", "options": "Severity"},
+                 "properties": _SEVERITY_CELL + [
+                     {"id": "custom.width", "value": 100}]},
+                {"matcher": {"id": "byName", "options": "Score"},
+                 "properties": [{"id": "custom.width", "value": 70}]},
+                {"matcher": {"id": "byName", "options": "CVE"},
+                 "properties": [
+                     {"id": "custom.width", "value": 170},
+                     {"id": "links", "value": [{
+                         "title": "Open in NVD", "targetBlank": True,
+                         "url": "https://nvd.nist.gov/vuln/detail/${__value.raw}",
+                     }]}]},
+            ],
+        },
+    }
+
+security_panels = [
+    row(1, "Now", 0),
+    stat(2, "Critical", _sev_total("Critical"), "short", 0, 1, 4, 4,
+         thresholds=_count_thresh("red"),
+         description="Critical findings across the selected namespaces, "
+                     "fixable or not."),
+    stat(3, "High", _sev_total("High"), "short", 4, 1, 4, 4,
+         thresholds=_count_thresh("orange")),
+    stat(4, "Medium", _sev_total("Medium"), "short", 8, 1, 4, 4,
+         color_mode="value", thresholds=_count_thresh("yellow")),
+    stat(5, "Low", _sev_total("Low"), "short", 12, 1, 4, 4,
+         color_mode="value", thresholds=_count_thresh("blue")),
+    stat(6, "Images with a report",
+         'count(count by (image_registry, image_repository, image_tag) '
+         '(trivy_image_vulnerabilities{%s}))' % _SEC_SEL,
+         "short", 16, 1, 4, 4, color_mode="value",
+         thresholds={"mode": "absolute",
+                     "steps": [{"color": "text", "value": None}]},
+         description="Distinct images Trivy Operator has scanned. Compare "
+                     "with the number of images running on the cluster: a "
+                     "gap means scans are failing or still queued."),
+    stat(7, "Exposed secrets",
+         'sum(trivy_image_exposedsecrets{%s}) or vector(0)' % _SEC_SEL,
+         "short", 20, 1, 4, 4, thresholds=_count_thresh("red"),
+         description="Secrets found inside image layers. Anything above "
+                     "zero is worth reading the ExposedSecretReport for."),
+    row(8, "By image", 5),
+    _sec_image_table(9, 0, 6, 14, 11),
+    timeseries(10, "Critical and High over time",
+               [t(_sev_total("Critical"), "Critical", "A"),
+                t(_sev_total("High"), "High", "B")],
+               "short", 14, 6, 10, 11, fill=5,
+               description="Steps down are image bumps or rebuilds. Steps "
+                           "up with no deploy are the vulnerability "
+                           "database learning about something already "
+                           "running."),
+    row(11, "List", 17),
+    _sec_vuln_table(12, 0, 18, 24, 18),
+]
+
 # ── Emit ConfigMap YAMLs ──────────────────────────────────────────────────────
 
 def configmap(name, filename, db):
@@ -1308,6 +1505,7 @@ DASHBOARDS = [
     ("logs-network-dns",     "Logs + Network/DNS Overview",       logs_panels,      None,                  ', service=~"loki|promtail|pihole"'),
     ("per-host-fleet",       "Per-Host Fleet Drill-Down",         per_host_panels,  [DS_VAR, HOSTNAME_VAR], ', hostname=~"$hostname"'),
     ("alerts-overview",      "Alerts — Fleet Overview",           alerts_overview_panels, None,            None),
+    ("security-vulnerabilities", "Security: Image Vulnerabilities", security_panels, [DS_VAR, SEC_NS_VAR, SEC_SEVERITY_VAR, SEC_FIX_VAR], None),
 ]
 
 for slug, title, panels, extra_vars, alert_sel in DASHBOARDS:

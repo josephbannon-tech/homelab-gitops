@@ -6,3 +6,79 @@ argo-cd:
   configs:
     params:
       server.insecure: "true"
+    cm:
+      # Setting this key replaces the argo-cd chart default, so the default list (as of chart 10.20.14)
+      # is repeated here and the Trivy Operator block is appended. On an argo-cd chart bump, diff the
+      # upstream default against this list.
+      resource.exclusions: |
+        ### Network resources created by the Kubernetes control plane and excluded to reduce the number of watched events and UI clutter
+        - apiGroups:
+          - ''
+          - discovery.k8s.io
+          kinds:
+          - Endpoints
+          - EndpointSlice
+        ### Internal Kubernetes resources excluded reduce the number of watched events
+        - apiGroups:
+          - coordination.k8s.io
+          kinds:
+          - Lease
+        ### Internal Kubernetes Authz/Authn resources excluded reduce the number of watched events
+        - apiGroups:
+          - authentication.k8s.io
+          - authorization.k8s.io
+          kinds:
+          - SelfSubjectReview
+          - TokenReview
+          - LocalSubjectAccessReview
+          - SelfSubjectAccessReview
+          - SelfSubjectRulesReview
+          - SubjectAccessReview
+        ### Intermediate Certificate Request excluded reduce the number of watched events
+        - apiGroups:
+          - certificates.k8s.io
+          kinds:
+          - CertificateSigningRequest
+        - apiGroups:
+          - cert-manager.io
+          kinds:
+          - CertificateRequest
+        ### Cilium internal resources excluded reduce the number of watched events and UI Clutter
+        - apiGroups:
+          - cilium.io
+          kinds:
+          - CiliumIdentity
+          - CiliumEndpoint
+          - CiliumEndpointSlice
+        ### Kyverno intermediate and reporting resources excluded reduce the number of watched events and improve performance
+        - apiGroups:
+          - kyverno.io
+          - reports.kyverno.io
+          - wgpolicyk8s.io
+          kinds:
+          - PolicyReport
+          - ClusterPolicyReport
+          - EphemeralReport
+          - ClusterEphemeralReport
+          - AdmissionReport
+          - ClusterAdmissionReport
+          - BackgroundScanReport
+          - ClusterBackgroundScanReport
+          - UpdateRequest
+        ### Trivy Operator generated reports: one or more per workload, rewritten daily. Excluded so ArgoCD does not
+        ### watch them or show them as children of every Application. ClusterComplianceReport is NOT listed: the
+        ### trivy-operator chart ships those as manifests, so ArgoCD has to manage them.
+        - apiGroups:
+          - aquasecurity.github.io
+          kinds:
+          - VulnerabilityReport
+          - ClusterVulnerabilityReport
+          - ConfigAuditReport
+          - ClusterConfigAuditReport
+          - ExposedSecretReport
+          - RbacAssessmentReport
+          - ClusterRbacAssessmentReport
+          - InfraAssessmentReport
+          - ClusterInfraAssessmentReport
+          - SbomReport
+          - ClusterSbomReport

@@ -1,0 +1,70 @@
+# Fence for the whole namespace: the operator and every scan Job it starts.
+# Scan Jobs pull arbitrary image layers from the internet and unpack them, so
+# they get the internet on 443 and nothing on the LAN.
+#
+# In:  Prometheus, to the operator's metrics port.
+# Out: cluster DNS; the Kubernetes API (the operator watches workloads and
+#      reads scan Job logs through it); public registries and the
+#      vulnerability database mirror on 443.
+# Not reachable: any other pod, the LAN (NAS, Proxmox, Pi-hole admin), the
+# tailnet range.
+#
+# Enforced by k3s's built-in network policy controller. The API server is
+# listed twice because the policy may be evaluated before or after the
+# Service address is translated to the node address.
+# Not covered: the kubelet's probes (node-local traffic is always admitted).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: trivy-system-fence
+  namespace: {{ .Release.Namespace }}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - protocol: TCP
+          port: 8080
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - ipBlock:
+            cidr: {{ .Values.apiServer.nodeAddress }}/32
+      ports:
+        - protocol: TCP
+          port: 6443
+    - to:
+        - ipBlock:
+            cidr: {{ .Values.apiServer.serviceAddress }}/32
+      ports:
+        - protocol: TCP
+          port: 443
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 100.64.0.0/10
+      ports:
+        - protocol: TCP
+          port: 443

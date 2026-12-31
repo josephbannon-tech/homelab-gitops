@@ -1,0 +1,8 @@
+apiVersion: v2
+name: trivy-operator
+description: Trivy Operator, runtime image, config, secret and RBAC scanning for the cluster
+version: 0.1.0
+dependencies:
+  - name: trivy-operator
+    version: "0.39.0"
+    repository: https://aquasecurity.github.io/helm-charts

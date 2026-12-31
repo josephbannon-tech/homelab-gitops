@@ -1,0 +1,79 @@
+# Runtime half of the image scanning story. CI gates the one image built here
+# (pim-tools) on build day; this rescans every image running on the cluster
+# each day against the current vulnerability database, and audits workload
+# config and RBAC. Findings land as custom resources owned by the workload
+# they describe.
+#
+# Single node shared with the family services, so the defaults that assume a
+# fleet are turned down: one scan Job at a time, the node and compliance
+# scanners off until the first four are quiet.
+trivy-operator:
+  operator:
+    # Chart default is 10. A first pass pulls every running image into a scan
+    # Job; one at a time keeps node CPU and disk IO flat.
+    scanJobsConcurrentLimit: 1
+    # Large images (Immich machine learning, Grafana) do not finish a first
+    # pull and scan inside the 5m default.
+    scanJobTimeout: 10m
+    # Rescan every image daily against the current database.
+    scannerReportTTL: "24h"
+
+    vulnerabilityScannerEnabled: true
+    configAuditScannerEnabled: true
+    exposedSecretScannerEnabled: true
+    rbacAssessmentScannerEnabled: true
+
+    # Off on day one, each to be switched on by its own decision.
+    # SBOMs: nothing consumes them yet.
+    sbomGenerationEnabled: false
+    # Needs the node collector, a Job with host mounts. k3s runs its control
+    # plane in one binary, so a share of the node checks fail by design.
+    infraAssessmentScannerEnabled: false
+    clusterComplianceEnabled: false
+
+    # One series per CVE per image. The dashboards and alerts need counts by
+    # severity, not IDs.
+    metricsVulnIdEnabled: false
+
+  # The chart renders a ClusterComplianceReport per entry here whether or not
+  # the compliance scanner is enabled. Empty while it is off.
+  compliance:
+    specs: []
+
+  # Operator Deployment. Starting figures; read real usage after the first
+  # full pass and adjust.
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+  trivy:
+    # Scan Job container. The 500M chart default is tight for the largest
+    # images; an OOM-killed scan leaves no report and retries forever.
+    resources:
+      requests:
+        cpu: 100m
+        memory: 128Mi
+      limits:
+        cpu: 500m
+        memory: 1Gi
+    timeout: "10m0s"
+    # Reports keep every finding, fixable or not. Filtering by "has a fix"
+    # belongs in the alert rules, so the record stays complete.
+    ignoreUnfixed: false
+
+  serviceMonitor:
+    enabled: true
+    # Prometheus only selects ServiceMonitors carrying the stack's release
+    # label.
+    labels:
+      release: kube-prometheus-stack
+
+# Used by templates/networkpolicy.yaml. The Kubernetes API as pods reach it:
+# the `kubernetes` Service address and the node address behind it.
+apiServer:
+  serviceAddress: 10.43.0.1
+  nodeAddress: 192.168.0.207

@@ -31,9 +31,10 @@ trivy-operator:
     infraAssessmentScannerEnabled: false
     clusterComplianceEnabled: false
 
-    # One series per CVE per image. The dashboards and alerts need counts by
-    # severity, not IDs.
-    metricsVulnIdEnabled: false
+    # trivy_vulnerability_id: one series per finding per workload, the source
+    # for the CVE list on the security dashboard. A few thousand series on
+    # this cluster. Alerts stay on the per-severity counts.
+    metricsVulnIdEnabled: true
 
   # The chart renders a ClusterComplianceReport per entry here whether or not
   # the compliance scanner is enabled. Empty while it is off.

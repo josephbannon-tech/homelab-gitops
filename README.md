@@ -129,7 +129,7 @@ The most interesting outcome of this phase wasn't the SLOs themselves but the da
 | NAS | TrueNAS SCALE | ZFS for data integrity and snapshots; two pools keep fast SSD for data and backups apart from bulk HDD for media; both RAIDZ1 |
 | Container orchestration | k3s | Production Kubernetes API surface without kubeadm complexity; includes Traefik, CoreDNS, and metrics-server |
 | GitOps | ArgoCD | Declarative cluster state from Git; self-managing via App of Apps; automated sync + prune + selfHeal on every push |
-| Dependency updates | Renovate | Weekly automated PRs for Helm chart version bumps; `managerFilePatterns` targets `charts/.+/values.yaml` |
+| Dependency updates | Renovate | Weekly PRs for Helm chart versions, images in `charts/*/values.yaml`, and the image tags and digests pinned in the hand-written manifests (`kubernetes` manager over `charts/<name>/*.yaml` and wrapper-chart templates). Images behind real data are labelled `stateful` and never grouped; nothing auto-merges |
 | Secrets management | Sealed Secrets | Bitnami controller decrypts `SealedSecret` CRDs in-cluster; encrypted blobs safe to commit; master key backed up off-cluster |
 | Metrics + alerting | kube-prometheus-stack | Prometheus + Grafana + Alertmanager stack with CRD-based config that matches production patterns |
 | Proxmox metrics | PVE Exporter | Proxy-style scraping of Proxmox host and guest metrics via the Proxmox REST API |

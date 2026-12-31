@@ -20,19 +20,6 @@
       "/^charts/[^/]+/templates/.+\\.yaml$/"
     ]
   },
-  "customManagers": [
-    {
-      "customType": "regex",
-      "description": "Backup ship image in the open-webui wrapper values, a plain string the helm-values manager does not read",
-      "managerFilePatterns": [
-        "/^charts/open-webui/values\\.yaml$/"
-      ],
-      "matchStrings": [
-        "shipImage:\\s*(?<depName>[^:@\\s]+):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]+)"
-      ],
-      "datasourceTemplate": "docker"
-    }
-  ],
   "packageRules": [
     {
       "description": "Built and pinned by its own CI run, by commit tag and digest; a bump is a deliberate release",

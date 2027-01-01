@@ -38,9 +38,8 @@ spec:
           containers:
             - name: ship
               # Built in this repo (images/ssh-ship): Alpine + OpenSSH client +
-              # busybox tar. First of the five backup jobs to move off
-              # instrumentisto/rsync-ssh, because it is the one that needs
-              # tar --exclude.
+              # busybox tar. This job is the one that needs tar --exclude; the
+              # image workflow's smoke test covers it.
               image: ghcr.io/josephbannon-tech/homelab-gitops/ssh-ship:latest@sha256:ba78eda0112428d1f510b2425bf88a4a995c60c9a816e116280f21c3272f6e85
               imagePullPolicy: IfNotPresent
               command: ["/bin/sh", "-c"]

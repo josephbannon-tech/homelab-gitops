@@ -98,22 +98,27 @@ data:
             "type": "custom",
             "label": "Fix",
             "hide": 0,
-            "query": "Any : .*,Fix available : .+",
+            "query": "Fix available : .+,No fix released : ^$,Any : .*",
             "options": [
-              {
-                "text": "Any",
-                "value": ".*",
-                "selected": true
-              },
               {
                 "text": "Fix available",
                 "value": ".+",
+                "selected": true
+              },
+              {
+                "text": "No fix released",
+                "value": "^$",
+                "selected": false
+              },
+              {
+                "text": "Any",
+                "value": ".*",
                 "selected": false
               }
             ],
             "current": {
-              "text": "Any",
-              "value": ".*"
+              "text": "Fix available",
+              "value": ".+"
             },
             "includeAll": false,
             "multi": false
@@ -143,11 +148,11 @@ data:
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "description": "Critical findings across the selected namespaces, fixable or not.",
+          "description": "Critical findings in the selected namespaces, each counted once per image. Follows the Fix picker, which starts on 'Fix available': the findings somebody can act on.",
           "gridPos": {
             "x": 0,
             "y": 1,
-            "w": 4,
+            "w": 3,
             "h": 4
           },
           "options": {
@@ -190,7 +195,7 @@ data:
                 "type": "prometheus",
                 "uid": "${datasource}"
               },
-              "expr": "sum(trivy_image_vulnerabilities{severity=\"Critical\", namespace=~\"$namespace\"}) or vector(0)",
+              "expr": "count(count by (image_digest, vuln_id, resource, installed_version) (trivy_vulnerability_id{namespace=~\"$namespace\", severity=\"Critical\", fixed_version=~\"${fix:raw}\"})) or vector(0)",
               "instant": true,
               "legendFormat": "",
               "refId": "A"
@@ -207,9 +212,9 @@ data:
           },
           "description": "",
           "gridPos": {
-            "x": 4,
+            "x": 3,
             "y": 1,
-            "w": 4,
+            "w": 3,
             "h": 4
           },
           "options": {
@@ -252,7 +257,7 @@ data:
                 "type": "prometheus",
                 "uid": "${datasource}"
               },
-              "expr": "sum(trivy_image_vulnerabilities{severity=\"High\", namespace=~\"$namespace\"}) or vector(0)",
+              "expr": "count(count by (image_digest, vuln_id, resource, installed_version) (trivy_vulnerability_id{namespace=~\"$namespace\", severity=\"High\", fixed_version=~\"${fix:raw}\"})) or vector(0)",
               "instant": true,
               "legendFormat": "",
               "refId": "A"
@@ -269,9 +274,9 @@ data:
           },
           "description": "",
           "gridPos": {
-            "x": 8,
+            "x": 6,
             "y": 1,
-            "w": 4,
+            "w": 3,
             "h": 4
           },
           "options": {
@@ -314,7 +319,7 @@ data:
                 "type": "prometheus",
                 "uid": "${datasource}"
               },
-              "expr": "sum(trivy_image_vulnerabilities{severity=\"Medium\", namespace=~\"$namespace\"}) or vector(0)",
+              "expr": "count(count by (image_digest, vuln_id, resource, installed_version) (trivy_vulnerability_id{namespace=~\"$namespace\", severity=\"Medium\", fixed_version=~\"${fix:raw}\"})) or vector(0)",
               "instant": true,
               "legendFormat": "",
               "refId": "A"
@@ -331,9 +336,9 @@ data:
           },
           "description": "",
           "gridPos": {
-            "x": 12,
+            "x": 9,
             "y": 1,
-            "w": 4,
+            "w": 3,
             "h": 4
           },
           "options": {
@@ -376,7 +381,127 @@ data:
                 "type": "prometheus",
                 "uid": "${datasource}"
               },
-              "expr": "sum(trivy_image_vulnerabilities{severity=\"Low\", namespace=~\"$namespace\"}) or vector(0)",
+              "expr": "count(count by (image_digest, vuln_id, resource, installed_version) (trivy_vulnerability_id{namespace=~\"$namespace\", severity=\"Low\", fixed_version=~\"${fix:raw}\"})) or vector(0)",
+              "instant": true,
+              "legendFormat": "",
+              "refId": "A"
+            }
+          ]
+        },
+        {
+          "id": 13,
+          "title": "No fix released (Critical + High)",
+          "type": "stat",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "description": "Critical and High findings with no fixed version published anywhere. Nothing to do but wait; ignores the Fix picker. Shown so the filtered tiles are not mistaken for the whole picture.",
+          "gridPos": {
+            "x": 12,
+            "y": 1,
+            "w": 3,
+            "h": 4
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "",
+              "values": false
+            },
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "auto",
+            "orientation": "auto",
+            "textMode": "auto"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "mappings": [],
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "text",
+                    "value": null
+                  }
+                ]
+              }
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${datasource}"
+              },
+              "expr": "count(count by (image_digest, vuln_id, resource, installed_version) (trivy_vulnerability_id{namespace=~\"$namespace\", severity=~\"Critical|High\", fixed_version=\"\"})) or vector(0)",
+              "instant": true,
+              "legendFormat": "",
+              "refId": "A"
+            }
+          ]
+        },
+        {
+          "id": 14,
+          "title": "Built here (Critical + High)",
+          "type": "stat",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "description": "Critical and High in images this estate builds, fixable or not; ignores the Fix picker. Nobody upstream will fix these. TrivyCriticalInOwnImage alerts on the Critical part.",
+          "gridPos": {
+            "x": 15,
+            "y": 1,
+            "w": 3,
+            "h": 4
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "",
+              "values": false
+            },
+            "colorMode": "background",
+            "graphMode": "none",
+            "justifyMode": "auto",
+            "orientation": "auto",
+            "textMode": "auto"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "mappings": [],
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  },
+                  {
+                    "color": "orange",
+                    "value": 1
+                  }
+                ]
+              }
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${datasource}"
+              },
+              "expr": "count(count by (image_digest, vuln_id, resource, installed_version) (trivy_vulnerability_id{namespace=~\"$namespace\", severity=~\"Critical|High\", image_repository=~\"josephbannon-tech/.+\"})) or vector(0)",
               "instant": true,
               "legendFormat": "",
               "refId": "A"
@@ -393,9 +518,9 @@ data:
           },
           "description": "Distinct images Trivy Operator has scanned. Compare with the number of images running on the cluster: a gap means scans are failing or still queued.",
           "gridPos": {
-            "x": 16,
+            "x": 18,
             "y": 1,
-            "w": 4,
+            "w": 3,
             "h": 4
           },
           "options": {
@@ -451,9 +576,9 @@ data:
           },
           "description": "Secrets found inside image layers. Anything above zero is worth reading the ExposedSecretReport for.",
           "gridPos": {
-            "x": 20,
+            "x": 21,
             "y": 1,
-            "w": 4,
+            "w": 3,
             "h": 4
           },
           "options": {
@@ -525,7 +650,7 @@ data:
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "description": "One row per image and namespace. An image used by several workloads is counted once per workload, so read the columns as ranking, not as an exact count of distinct CVEs.",
+          "description": "One row per image, each finding counted once however many workloads run the image. Follows the Fix and Namespace pickers. An image with nothing in a column shows it empty.",
           "gridPos": {
             "x": 0,
             "y": 6,
@@ -547,7 +672,7 @@ data:
                 "type": "prometheus",
                 "uid": "${datasource}"
               },
-              "expr": "sum by (namespace, image_repository, image_tag) (trivy_image_vulnerabilities{severity=\"Critical\", namespace=~\"$namespace\"})",
+              "expr": "count by (image_repository, image_tag) (count by (image_repository, image_tag, image_digest, vuln_id, resource, installed_version) (trivy_vulnerability_id{severity=\"Critical\", namespace=~\"$namespace\", fixed_version=~\"${fix:raw}\"}))",
               "instant": true,
               "format": "table",
               "legendFormat": "",
@@ -558,7 +683,7 @@ data:
                 "type": "prometheus",
                 "uid": "${datasource}"
               },
-              "expr": "sum by (namespace, image_repository, image_tag) (trivy_image_vulnerabilities{severity=\"High\", namespace=~\"$namespace\"})",
+              "expr": "count by (image_repository, image_tag) (count by (image_repository, image_tag, image_digest, vuln_id, resource, installed_version) (trivy_vulnerability_id{severity=\"High\", namespace=~\"$namespace\", fixed_version=~\"${fix:raw}\"}))",
               "instant": true,
               "format": "table",
               "legendFormat": "",
@@ -569,7 +694,7 @@ data:
                 "type": "prometheus",
                 "uid": "${datasource}"
               },
-              "expr": "sum by (namespace, image_repository, image_tag) (trivy_image_vulnerabilities{severity=\"Medium\", namespace=~\"$namespace\"})",
+              "expr": "count by (image_repository, image_tag) (count by (image_repository, image_tag, image_digest, vuln_id, resource, installed_version) (trivy_vulnerability_id{severity=\"Medium\", namespace=~\"$namespace\", fixed_version=~\"${fix:raw}\"}))",
               "instant": true,
               "format": "table",
               "legendFormat": "",
@@ -580,7 +705,7 @@ data:
                 "type": "prometheus",
                 "uid": "${datasource}"
               },
-              "expr": "sum by (namespace, image_repository, image_tag) (trivy_image_vulnerabilities{severity=\"Low\", namespace=~\"$namespace\"})",
+              "expr": "count by (image_repository, image_tag) (count by (image_repository, image_tag, image_digest, vuln_id, resource, installed_version) (trivy_vulnerability_id{severity=\"Low\", namespace=~\"$namespace\", fixed_version=~\"${fix:raw}\"}))",
               "instant": true,
               "format": "table",
               "legendFormat": "",
@@ -599,7 +724,6 @@ data:
                   "Time": true
                 },
                 "renameByName": {
-                  "namespace": "Namespace",
                   "image_repository": "Image",
                   "image_tag": "Tag",
                   "Value #A": "Critical",
@@ -608,13 +732,12 @@ data:
                   "Value #D": "Low"
                 },
                 "indexByName": {
-                  "namespace": 0,
-                  "image_repository": 1,
-                  "image_tag": 2,
-                  "Value #A": 3,
-                  "Value #B": 4,
-                  "Value #C": 5,
-                  "Value #D": 6
+                  "image_repository": 0,
+                  "image_tag": 1,
+                  "Value #A": 2,
+                  "Value #B": 3,
+                  "Value #C": 4,
+                  "Value #D": 5
                 }
               }
             }
@@ -706,7 +829,7 @@ data:
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "description": "Steps down are image bumps or rebuilds. Steps up with no deploy are the vulnerability database learning about something already running.",
+          "description": "Follows the Fix picker. Steps down are image bumps or rebuilds. Steps up with no deploy are the vulnerability database learning about something already running, or a fix being published for a finding that had none.",
           "gridPos": {
             "x": 14,
             "y": 6,
@@ -748,7 +871,7 @@ data:
                 "type": "prometheus",
                 "uid": "${datasource}"
               },
-              "expr": "sum(trivy_image_vulnerabilities{severity=\"Critical\", namespace=~\"$namespace\"}) or vector(0)",
+              "expr": "count(count by (image_digest, vuln_id, resource, installed_version) (trivy_vulnerability_id{namespace=~\"$namespace\", severity=\"Critical\", fixed_version=~\"${fix:raw}\"})) or vector(0)",
               "legendFormat": "Critical",
               "refId": "A"
             },
@@ -757,7 +880,7 @@ data:
                 "type": "prometheus",
                 "uid": "${datasource}"
               },
-              "expr": "sum(trivy_image_vulnerabilities{severity=\"High\", namespace=~\"$namespace\"}) or vector(0)",
+              "expr": "count(count by (image_digest, vuln_id, resource, installed_version) (trivy_vulnerability_id{namespace=~\"$namespace\", severity=\"High\", fixed_version=~\"${fix:raw}\"})) or vector(0)",
               "legendFormat": "High",
               "refId": "B"
             }
@@ -785,7 +908,7 @@ data:
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "description": "One row per finding, per workload. Filter with the Severity, Fix and Namespace pickers above or the column filters. 'Fixed in' is empty when no fixed version has been published. The CVE link goes to the NVD entry and only resolves for CVE identifiers.",
+          "description": "One row per finding, per workload (so an image shared by several workloads repeats). Filter with the Severity, Fix and Namespace pickers above or the column filters. 'Fixed in' is empty when no fixed version has been published. The CVE link goes to the NVD entry and only resolves for CVE identifiers.",
           "gridPos": {
             "x": 0,
             "y": 18,

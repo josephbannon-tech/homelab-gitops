@@ -41,6 +41,14 @@
         "stateful"
       ],
       "groupName": null
+    },
+    {
+      "description": "Images built by this repo's own workflow (images/): the weekly rebuild moves :latest, and the digest bump is the rollout. One PR for both, never automerged",
+      "matchPackageNames": [
+        "ghcr.io/josephbannon-tech/homelab-gitops/**"
+      ],
+      "groupName": "own images",
+      "automerge": false
     }
   ]
 }

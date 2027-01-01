@@ -23,11 +23,11 @@ spec:
           type: RuntimeDefault
       containers:
         - name: tautulli-exporter
-          # github.com/nwalke/tautulli-exporter — source-visible. Polls
-          # Tautulli's get_activity API and exposes session/transcode/bandwidth
-          # gauges. Digest pinned 2026-06-13 (:latest at that time).
-          # Bump deliberately when upstream releases warrant.
-          image: nwalke/tautulli_exporter:latest@sha256:36b53431ac19d8196e2b4431b98b221b3009c9d97dc3509bc229c7b569b23350
+          # Built in this repo (images/tautulli-exporter): one standard-library
+          # Python file, same metric names as the abandoned
+          # nwalke/tautulli_exporter it replaced on 2027-01-01. Renovate
+          # proposes the digest after each weekly rebuild.
+          image: ghcr.io/josephbannon-tech/homelab-gitops/tautulli-exporter:latest@sha256:ae356fdb2fffa0eb0a5f97596c426d01f70a5ec1f8eba80312f83d5a96fb9121
           ports:
             - name: metrics
               containerPort: 9487
@@ -53,9 +53,11 @@ spec:
               drop: [ALL]
           # Readiness only. tautulli_up flips to 0 when Tautulli is unreachable;
           # that is a metric to scrape, not a reason to restart the exporter.
+          # /healthz answers without calling Tautulli, so the probe is not a
+          # second scraper.
           readinessProbe:
             httpGet:
-              path: /metrics
+              path: /healthz
               port: metrics
             initialDelaySeconds: 10
             periodSeconds: 30

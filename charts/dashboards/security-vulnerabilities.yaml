@@ -390,7 +390,7 @@ data:
         },
         {
           "id": 13,
-          "title": "No fix released (Critical + High)",
+          "title": "No fix (Crit + High)",
           "type": "stat",
           "datasource": {
             "type": "prometheus",
@@ -448,7 +448,7 @@ data:
         },
         {
           "id": 14,
-          "title": "Built here (Critical + High)",
+          "title": "Built here (Crit + High)",
           "type": "stat",
           "datasource": {
             "type": "prometheus",

@@ -30,7 +30,7 @@ spec:
       containers:
         - name: radicale
           # Pinned by digest 2026-09-30 (3.8.1.1, image published 2026-09-26).
-          image: tomsquest/docker-radicale:3.8.1.1@sha256:e6d8c17bc4d75f3fd40e52b20421ba244c17ca08fb01cd7dc90d5d78ba51b58d
+          image: tomsquest/docker-radicale:3.9.4.0@sha256:561e42aa1fd9b5c1b96f8f8066aacb717a24ae4743142e5d24627f2506d8c5c5
           env:
             - name: TZ
               value: "Europe/London"

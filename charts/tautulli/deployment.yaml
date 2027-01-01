@@ -77,7 +77,7 @@ spec:
         - name: tautulli
           # Official image, v2.17.1, digest pinned 2026-06-13.
           # Bump deliberately when upstream releases warrant.
-          image: ghcr.io/tautulli/tautulli:v2.17.1@sha256:112abf6fa1ce352acb7fd96f14eaef3d5d8cda2906e59448bf8fb13b74ad10c1
+          image: ghcr.io/tautulli/tautulli:v2.19.2@sha256:ace097d989148687f565cf752fb587fba98e2fdda45448667e8ab3f95322b811
           env:
             - name: TZ
               value: "Europe/London"

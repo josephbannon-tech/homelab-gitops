@@ -1,0 +1,163 @@
+name: Images
+
+# Builds the small images this repo owns (images/<name>/Dockerfile), gates
+# each on a Trivy scan, and pushes to ghcr.io on main. The manifests pin the
+# result by digest; Renovate proposes the digest bump as a PR.
+#
+# The weekly run exists because a pinned image rots while nothing changes in
+# Git: it rebuilds on the current base with `apk upgrade`, so Alpine security
+# fixes reach the registry without a commit.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "images/**"
+      - ".github/workflows/images.yaml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "images/**"
+      - ".github/workflows/images.yaml"
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+  packages: write
+  security-events: write
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  test:
+    name: Exporter lint + tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+      - run: pip install ruff
+      - run: ruff check images/
+      - run: ruff format --check images/
+      - name: Unit tests (standard library only)
+        working-directory: images/tautulli-exporter
+        run: python -m unittest -v
+
+  image:
+    name: Build, scan, push (${{ matrix.image }})
+    needs: [test]
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [ssh-ship, tautulli-exporter]
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}/${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - name: Build (local, for the smoke test and the scan)
+        uses: docker/build-push-action@v7
+        with:
+          context: images/${{ matrix.image }}
+          load: true
+          pull: true
+          no-cache: true
+          tags: ${{ env.IMAGE }}:scan
+
+      # What the backup jobs rely on, run the way they run it: root, no
+      # capabilities, read-only root filesystem. busybox tar must keep
+      # --exclude and gzip, and the OpenSSH client must start.
+      - name: Smoke test (ssh-ship)
+        if: matrix.image == 'ssh-ship'
+        run: |
+          docker run --rm --read-only --cap-drop ALL --tmpfs /tmp -e HOME=/tmp \
+            "$IMAGE:scan" /bin/sh -c '
+              set -eu
+              ssh -V
+              mkdir -p /tmp/src/keep /tmp/src/skip
+              echo a > /tmp/src/keep/a; echo b > /tmp/src/skip/b
+              tar -C /tmp/src -czf - --exclude="skip" keep skip > /tmp/out.tgz
+              tar -tzf /tmp/out.tgz | tee /tmp/list
+              grep -q "^keep/a$" /tmp/list
+              if grep -q "skip" /tmp/list; then echo "exclude ignored"; exit 1; fi
+              date +%Y%m%d-%H%M
+            '
+
+      # Unprivileged, read-only, pointed at nothing: the exporter must still
+      # serve, report tautulli_up 0 and not crash.
+      - name: Smoke test (tautulli-exporter)
+        if: matrix.image == 'tautulli-exporter'
+        run: |
+          docker run -d --name exp --read-only --cap-drop ALL -p 9487:9487 \
+            -e TAUTULLI_URI=http://127.0.0.1:1 -e TAUTULLI_API_KEY=unused \
+            "$IMAGE:scan"
+          for i in $(seq 1 20); do
+            curl -fsS http://127.0.0.1:9487/healthz && break
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:9487/metrics | tee /tmp/metrics
+          grep -q "^tautulli_up 0$" /tmp/metrics
+          test "$(docker inspect -f '{{.State.Running}}' exp)" = "true"
+          test "$(docker exec exp id -u)" = "65534"
+          docker rm -f exp
+
+      - name: Trivy report (table, for the job log)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: ${{ env.IMAGE }}:scan
+          format: table
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "0"
+      - name: Trivy scan (fail on HIGH/CRITICAL)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: ${{ env.IMAGE }}:scan
+          format: sarif
+          output: trivy.sarif
+          severity: HIGH,CRITICAL
+          # In SARIF mode the action reports all severities unless told
+          # otherwise; without this the exit code fires on LOW/MEDIUM too.
+          limit-severities-for-sarif: true
+          exit-code: "1"
+          ignore-unfixed: true
+      - name: Upload scan results
+        if: always()
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: trivy.sarif
+          category: trivy-${{ matrix.image }}
+
+      - name: Log in to ghcr.io
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Image metadata
+        id: meta
+        if: github.event_name != 'pull_request'
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=sha,format=long
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=schedule,pattern={{date 'YYYYMMDD'}}
+      # Pushes the image that was just tested and scanned (same builder
+      # cache), not a second build.
+      - name: Push
+        if: github.event_name != 'pull_request'
+        uses: docker/build-push-action@v7
+        with:
+          context: images/${{ matrix.image }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          provenance: true

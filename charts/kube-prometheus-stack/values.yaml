@@ -1764,3 +1764,85 @@ kube-prometheus-stack:
                 impact: "The host clock on {{ $labels.instance }} is drifting. Skewed timestamps corrupt log correlation, TLS validation, and backup-age tiles."
                 action: "Check `timedatectl status` and the chrony/systemd-timesyncd service on {{ $labels.instance }}."
                 runbook_url: "https://github.com/josephbannon-tech/homelab-observability/blob/main/runbooks/alerts/node-clock-skew.md"
+
+    # Trivy Operator. Alerts only where there is an action to take: the
+    # scanner itself, a credential inside an image, and a Critical in an image
+    # this repo builds. Third-party CVE counts go to the dashboard, because
+    # the only action there is a tag bump and Renovate already raises it.
+    #
+    # Reports live 24h and are then deleted and rescanned, so every series
+    # here vanishes for a few minutes once a day. The max_over_time windows
+    # bridge that gap; without them a `for:` longer than a day could never
+    # complete and the shorter ones would resolve and re-fire at each rescan.
+    trivy-operator:
+      groups:
+        - name: trivy.alerts
+          rules:
+            - alert: TrivyOperatorDown
+              expr: up{job="trivy-operator"} == 0 or absent(up{job="trivy-operator"})
+              for: 30m
+              labels: {severity: warning, service: platform}
+              annotations:
+                summary: "Trivy Operator is down or not scraped: image scan results are going stale"
+                host: "JBK8S01 (192.168.0.207)"
+                value: "Trivy Operator scrape failing or absent"
+                threshold: "up{job=trivy-operator} == 0 or absent, sustained 30m"
+                impact: "No workload is affected. Daily image scans stop, and the two finding alerts below go quiet with them."
+                action: "`kubectl -n trivy-system get pods`, then `kubectl -n trivy-system logs deploy/trivy-operator --previous` if it is restarting. Running but not scraped: check the ServiceMonitor target and the namespace NetworkPolicy."
+                runbook_url: "https://github.com/josephbannon-tech/homelab-observability/blob/main/runbooks/alerts/trivy-scanner-down.md"
+            # The operator exports no report timestamp. With a 24h report
+            # lifetime a scanner that has stopped shows as reports expiring
+            # and not coming back, so the count of workloads with a report is
+            # the staleness signal. A normal daily rescan moves it by a
+            # handful (65 to a low of 61 on 2027-01-01). `or vector(0)` keeps
+            # the left side present when every report is gone, which is the
+            # case this alert exists for.
+            - alert: TrivyScansStale
+              expr: |
+                (count(count by (namespace, name) (trivy_image_vulnerabilities)) or vector(0))
+                  < 0.5 * max_over_time(count(count by (namespace, name) (trivy_image_vulnerabilities))[7d:1h])
+              for: 6h
+              labels: {severity: warning, service: platform}
+              annotations:
+                summary: "Trivy has reports for {{ $value }} workloads, under half of the 7-day high: scans are not being renewed"
+                host: "JBK8S01 (192.168.0.207)"
+                value: "{{ $value }} workloads with a vulnerability report"
+                threshold: "below half the 7-day high, sustained 6h"
+                impact: "The vulnerability dashboard is emptying because reports are expiring, not because images are clean. Zero findings cannot be trusted until this clears."
+                action: "`kubectl get vulnerabilityreports -A --sort-by=.metadata.creationTimestamp | tail` for the newest report, then `kubectl -n trivy-system get jobs,pods` and the logs of any scan pod in Error."
+                runbook_url: "https://github.com/josephbannon-tech/homelab-observability/blob/main/runbooks/alerts/trivy-scanner-down.md"
+            - alert: TrivyExposedSecret
+              expr: |
+                sum by (namespace, resource_name, container_name, image_repository) (
+                  max_over_time(trivy_image_exposedsecrets[1h])
+                ) > 0
+              for: 15m
+              labels: {severity: warning, service: platform}
+              annotations:
+                summary: "Trivy found {{ $value }} credential-shaped string(s) in image {{ $labels.image_repository }} ({{ $labels.namespace }}/{{ $labels.resource_name }})"
+                host: "JBK8S01 (192.168.0.207)"
+                value: "{{ $value }} exposed secret finding(s) in container {{ $labels.container_name }}"
+                threshold: "any finding, sustained 15m (baseline is zero across the cluster)"
+                impact: "A secret baked into an image is readable by anyone who can pull it. For an image built here that means the public."
+                action: "`kubectl -n {{ $labels.namespace }} get exposedsecretreports` and read the matching report's `.report.secrets` for the file path and rule. Built here: rotate the credential first, then fix the Dockerfile. Third party: usually a test fixture, check the path."
+                runbook_url: "https://github.com/josephbannon-tech/homelab-observability/blob/main/runbooks/alerts/trivy-exposed-secret.md"
+            # The runtime half of the CI gate in images.yaml: the gate passes
+            # an image on build day, the database learns of a CVE later, and a
+            # digest-pinned image does not change. Grouped by digest, not by
+            # workload, so five CronJobs on one image raise one alert and a
+            # ReplicaSet rollover does not restart the 24h clock.
+            - alert: TrivyCriticalInOwnImage
+              expr: |
+                max by (image_repository, image_digest) (
+                  max_over_time(trivy_image_vulnerabilities{severity="Critical", image_registry="ghcr.io", image_repository=~"josephbannon-tech/.+"}[1h])
+                ) > 0
+              for: 24h
+              labels: {severity: warning, service: platform}
+              annotations:
+                summary: "{{ $value }} Critical CVE(s) in own image {{ $labels.image_repository }}, running for over 24h"
+                host: "JBK8S01 (192.168.0.207)"
+                value: "{{ $value }} Critical in {{ $labels.image_repository }}@{{ $labels.image_digest }}"
+                threshold: "any Critical in an image built here, sustained 24h"
+                impact: "An image this estate builds and is the only maintainer of has a known Critical. Nobody upstream will fix it."
+                action: "Read the fixed-version column in the image's VulnerabilityReport. Fix available: rebuild (run the image workflow by hand), then move the manifest's digest pin. No fix: read the advisory and decide per the runbook."
+                runbook_url: "https://github.com/josephbannon-tech/homelab-observability/blob/main/runbooks/alerts/trivy-critical-in-own-image.md"

@@ -1468,7 +1468,7 @@ security_panels = [
          color_mode="value", thresholds=_count_thresh("yellow")),
     stat(5, "Low", _sev_total("Low"), "short", 9, 1, 3, 4,
          color_mode="value", thresholds=_count_thresh("blue")),
-    stat(13, "No fix released (Critical + High)",
+    stat(13, "No fix (Crit + High)",
          _findings('severity=~"Critical|High", fixed_version=""'),
          "short", 12, 1, 3, 4, color_mode="value",
          thresholds={"mode": "absolute",
@@ -1477,7 +1477,7 @@ security_panels = [
                      "published anywhere. Nothing to do but wait; ignores "
                      "the Fix picker. Shown so the filtered tiles are not "
                      "mistaken for the whole picture."),
-    stat(14, "Built here (Critical + High)",
+    stat(14, "Built here (Crit + High)",
          _findings('severity=~"Critical|High", %s' % _SEC_OWN),
          "short", 15, 1, 3, 4, thresholds=_count_thresh("orange"),
          description="Critical and High in images this estate builds, "

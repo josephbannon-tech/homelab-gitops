@@ -1279,9 +1279,17 @@ alerts_overview_panels = [
 ]
 
 # ── Security: image vulnerabilities (Trivy Operator) ─────────────────────────
-# Counts come from trivy_image_vulnerabilities (one series per image and
-# severity). The list comes from trivy_vulnerability_id (one series per
-# finding), which the operator only exports with metricsVulnIdEnabled.
+# Everything but the image count and the secrets tile reads
+# trivy_vulnerability_id (one series per finding, exported only with
+# metricsVulnIdEnabled), because it is the only metric that says whether a
+# fix exists. trivy_image_vulnerabilities is a bare count per severity.
+#
+# Two choices shape the numbers:
+#   - The Fix picker defaults to "Fix available" and applies to every panel.
+#     A finding with no fixed version published has no action attached: not
+#     a bump, not a rebuild. About half of all findings are in that state.
+#   - Findings are counted once per image, not once per workload. Five
+#     CronJobs on one image are one image to fix.
 
 SEC_NS_VAR = {
     "name": "namespace", "type": "query", "datasource": DS,
@@ -1301,22 +1309,33 @@ SEC_SEVERITY_VAR = {
 
 SEC_FIX_VAR = {
     "name": "fix", "type": "custom", "label": "Fix", "hide": 0,
-    "query": "Any : .*,Fix available : .+",
-    "options": [{"text": "Any", "value": ".*", "selected": True},
-                {"text": "Fix available", "value": ".+", "selected": False}],
-    "current": {"text": "Any", "value": ".*"},
+    "query": "Fix available : .+,No fix released : ^$,Any : .*",
+    "options": [{"text": "Fix available", "value": ".+", "selected": True},
+                {"text": "No fix released", "value": "^$", "selected": False},
+                {"text": "Any", "value": ".*", "selected": False}],
+    "current": {"text": "Fix available", "value": ".+"},
     "includeAll": False, "multi": False,
 }
 
 _SEC_SEL = 'namespace=~"$namespace"'
 
+_SEC_FIX = 'fixed_version=~"${fix:raw}"'
+# One finding = one CVE in one package version in one image.
+_SEC_ONCE = 'image_digest, vuln_id, resource, installed_version'
+_SEC_OWN = 'image_repository=~"josephbannon-tech/.+"'
+
+def _findings(matchers):
+    return ('count(count by (%s) (trivy_vulnerability_id{%s, %s})) '
+            'or vector(0)' % (_SEC_ONCE, _SEC_SEL, matchers))
+
 def _sev_total(sev):
-    return ('sum(trivy_image_vulnerabilities{severity="%s", %s}) or vector(0)'
-            % (sev, _SEC_SEL))
+    return _findings('severity="%s", %s' % (sev, _SEC_FIX))
 
 def _sev_by_image(sev):
-    return ('sum by (namespace, image_repository, image_tag) '
-            '(trivy_image_vulnerabilities{severity="%s", %s})' % (sev, _SEC_SEL))
+    return ('count by (image_repository, image_tag) ('
+            'count by (image_repository, image_tag, %s) ('
+            'trivy_vulnerability_id{severity="%s", %s, %s}))'
+            % (_SEC_ONCE, sev, _SEC_SEL, _SEC_FIX))
 
 def _count_thresh(color):
     return {"mode": "absolute",
@@ -1340,10 +1359,10 @@ def _sec_image_table(id, x, y, w, h):
     return {
         "id": id, "title": "Findings by image", "type": "table",
         "datasource": DS,
-        "description": "One row per image and namespace. An image used by "
-                       "several workloads is counted once per workload, so "
-                       "read the columns as ranking, not as an exact count "
-                       "of distinct CVEs.",
+        "description": "One row per image, each finding counted once "
+                       "however many workloads run the image. Follows the "
+                       "Fix and Namespace pickers. An image with nothing "
+                       "in a column shows it empty.",
         "gridPos": {"x": x, "y": y, "w": w, "h": h},
         "options": {"showHeader": True,
                     "sortBy": [{"displayName": "Critical", "desc": True}]},
@@ -1354,12 +1373,11 @@ def _sec_image_table(id, x, y, w, h):
             {"id": "organize", "options": {
                 "excludeByName": {"Time": True},
                 "renameByName": dict(
-                    {"namespace": "Namespace", "image_repository": "Image",
-                     "image_tag": "Tag"},
+                    {"image_repository": "Image", "image_tag": "Tag"},
                     **{"Value #%s" % r: s for s, r in zip(sevs, refs)}),
-                "indexByName": {"namespace": 0, "image_repository": 1,
-                                "image_tag": 2, "Value #A": 3, "Value #B": 4,
-                                "Value #C": 5, "Value #D": 6},
+                "indexByName": {"image_repository": 0, "image_tag": 1,
+                                "Value #A": 2, "Value #B": 3,
+                                "Value #C": 4, "Value #D": 5},
             }},
         ],
         "fieldConfig": {
@@ -1391,7 +1409,8 @@ def _sec_vuln_table(id, x, y, w, h):
     return {
         "id": id, "title": "Vulnerabilities", "type": "table",
         "datasource": DS,
-        "description": "One row per finding, per workload. Filter with the "
+        "description": "One row per finding, per workload (so an image "
+                       "shared by several workloads repeats). Filter with the "
                        "Severity, Fix and Namespace pickers above or the "
                        "column filters. 'Fixed in' is empty when no fixed "
                        "version has been published. The CVE link goes to the "
@@ -1437,20 +1456,38 @@ def _sec_vuln_table(id, x, y, w, h):
 
 security_panels = [
     row(1, "Now", 0),
-    stat(2, "Critical", _sev_total("Critical"), "short", 0, 1, 4, 4,
+    stat(2, "Critical", _sev_total("Critical"), "short", 0, 1, 3, 4,
          thresholds=_count_thresh("red"),
-         description="Critical findings across the selected namespaces, "
-                     "fixable or not."),
-    stat(3, "High", _sev_total("High"), "short", 4, 1, 4, 4,
+         description="Critical findings in the selected namespaces, each "
+                     "counted once per image. Follows the Fix picker, which "
+                     "starts on 'Fix available': the findings somebody can "
+                     "act on."),
+    stat(3, "High", _sev_total("High"), "short", 3, 1, 3, 4,
          thresholds=_count_thresh("orange")),
-    stat(4, "Medium", _sev_total("Medium"), "short", 8, 1, 4, 4,
+    stat(4, "Medium", _sev_total("Medium"), "short", 6, 1, 3, 4,
          color_mode="value", thresholds=_count_thresh("yellow")),
-    stat(5, "Low", _sev_total("Low"), "short", 12, 1, 4, 4,
+    stat(5, "Low", _sev_total("Low"), "short", 9, 1, 3, 4,
          color_mode="value", thresholds=_count_thresh("blue")),
+    stat(13, "No fix released (Critical + High)",
+         _findings('severity=~"Critical|High", fixed_version=""'),
+         "short", 12, 1, 3, 4, color_mode="value",
+         thresholds={"mode": "absolute",
+                     "steps": [{"color": "text", "value": None}]},
+         description="Critical and High findings with no fixed version "
+                     "published anywhere. Nothing to do but wait; ignores "
+                     "the Fix picker. Shown so the filtered tiles are not "
+                     "mistaken for the whole picture."),
+    stat(14, "Built here (Critical + High)",
+         _findings('severity=~"Critical|High", %s' % _SEC_OWN),
+         "short", 15, 1, 3, 4, thresholds=_count_thresh("orange"),
+         description="Critical and High in images this estate builds, "
+                     "fixable or not; ignores the Fix picker. Nobody "
+                     "upstream will fix these. TrivyCriticalInOwnImage "
+                     "alerts on the Critical part."),
     stat(6, "Images with a report",
          'count(count by (image_registry, image_repository, image_tag) '
          '(trivy_image_vulnerabilities{%s}))' % _SEC_SEL,
-         "short", 16, 1, 4, 4, color_mode="value",
+         "short", 18, 1, 3, 4, color_mode="value",
          thresholds={"mode": "absolute",
                      "steps": [{"color": "text", "value": None}]},
          description="Distinct images Trivy Operator has scanned. Compare "
@@ -1458,7 +1495,7 @@ security_panels = [
                      "gap means scans are failing or still queued."),
     stat(7, "Exposed secrets",
          'sum(trivy_image_exposedsecrets{%s}) or vector(0)' % _SEC_SEL,
-         "short", 20, 1, 4, 4, thresholds=_count_thresh("red"),
+         "short", 21, 1, 3, 4, thresholds=_count_thresh("red"),
          description="Secrets found inside image layers. Anything above "
                      "zero is worth reading the ExposedSecretReport for."),
     row(8, "By image", 5),
@@ -1467,10 +1504,11 @@ security_panels = [
                [t(_sev_total("Critical"), "Critical", "A"),
                 t(_sev_total("High"), "High", "B")],
                "short", 14, 6, 10, 11, fill=5,
-               description="Steps down are image bumps or rebuilds. Steps "
-                           "up with no deploy are the vulnerability "
-                           "database learning about something already "
-                           "running."),
+               description="Follows the Fix picker. Steps down are image "
+                           "bumps or rebuilds. Steps up with no deploy are "
+                           "the vulnerability database learning about "
+                           "something already running, or a fix being "
+                           "published for a finding that had none."),
     row(11, "List", 17),
     _sec_vuln_table(12, 0, 18, 24, 18),
 ]

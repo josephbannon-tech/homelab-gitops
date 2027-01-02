@@ -112,7 +112,7 @@ spec:
             - name: ship
               # Alpine + OpenSSH client (same image and digest as the other
               # backup jobs).
-              image: ghcr.io/josephbannon-tech/homelab-gitops/ssh-ship:latest@sha256:ba78eda0112428d1f510b2425bf88a4a995c60c9a816e116280f21c3272f6e85
+              image: ghcr.io/josephbannon-tech/homelab-gitops/ssh-ship:latest@sha256:a0846fb36d081a198e3613cd27405f6af8526adf446ec3778f02be6d6a58786e
               imagePullPolicy: IfNotPresent
               command: ["/bin/sh", "-c"]
               args:

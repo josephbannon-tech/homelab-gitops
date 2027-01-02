@@ -27,7 +27,7 @@ spec:
           # Python file, same metric names as the abandoned
           # nwalke/tautulli_exporter it replaced on 2027-01-01. Renovate
           # proposes the digest after each weekly rebuild.
-          image: ghcr.io/josephbannon-tech/homelab-gitops/tautulli-exporter:latest@sha256:ae356fdb2fffa0eb0a5f97596c426d01f70a5ec1f8eba80312f83d5a96fb9121
+          image: ghcr.io/josephbannon-tech/homelab-gitops/tautulli-exporter:latest@sha256:6581e3ad685cdb14c960852413ad2fc4bbc62be1bbbe21c2de700f4091af0f49
           ports:
             - name: metrics
               containerPort: 9487

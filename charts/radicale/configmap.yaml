@@ -11,6 +11,9 @@ data:
   config: |
     [server]
     hosts = 0.0.0.0:5232
+    # Radicale 3.9 warns that its built-in server is for local testing. The
+    # image ships cheroot, a threaded WSGI server, so this is the whole change.
+    type = cheroot
 
     [auth]
     type = htpasswd

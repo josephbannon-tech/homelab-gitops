@@ -17,6 +17,10 @@ spec:
     metadata:
       labels:
         app: radicale
+      annotations:
+        # Plain manifests have no template hash: bump this by hand when
+        # configmap.yaml changes, so the pod restarts and reads the new config.
+        config-revision: "2"
     spec:
       # tomsquest/docker-radicale runs as uid/gid 2999 by default and supports
       # running fully non-root; fsGroup keeps the PVC writable for it.

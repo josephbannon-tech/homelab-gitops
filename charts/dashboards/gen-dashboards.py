@@ -810,6 +810,11 @@ BACKUP_JOBS = [
      "attachments, server keys) last landed on the NAS and passed its "
      "integrity check. Expected daily. Red at ~50h means new passwords "
      "exist only on the cluster disk and the client devices."),
+    ('name="tautulli-backup"',                "Tautulli",           90000, 180000,
+     "Time since the Tautulli archive (watch history database and "
+     "config.ini) last landed on the NAS and passed its integrity check. "
+     "Expected daily. Red at ~50h means recent plays exist only on the "
+     "cluster disk."),
 ]
 
 assert len(BACKUP_JOBS) <= 23, "BACKUP_JOBS tiles would run past panel id 39"

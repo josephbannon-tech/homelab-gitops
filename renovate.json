@@ -20,6 +20,31 @@
       "/^charts/[^/]+/templates/.+\\.yaml$/"
     ]
   },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Immich image tag in the wrapper values: a bare tag with no repository beside it, which the helm-values manager does not read",
+      "managerFilePatterns": [
+        "/^charts/immich/values\\.yaml$/"
+      ],
+      "matchStrings": [
+        "image:\\s*\\n\\s*tag:\\s*(?<currentValue>v\\d+\\.\\d+\\.\\d+)"
+      ],
+      "depNameTemplate": "ghcr.io/immich-app/immich-server",
+      "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "Postgres image of the CloudNativePG Cluster: an imageName field, which the kubernetes manager does not read (it does read the same image in the dump CronJob)",
+      "managerFilePatterns": [
+        "/^charts/immich/templates/postgres\\.yaml$/"
+      ],
+      "matchStrings": [
+        "imageName:\\s*(?<depName>ghcr\\.io/tensorchord/cloudnative-vectorchord):(?<currentValue>\\d+-\\d+\\.\\d+\\.\\d+)"
+      ],
+      "datasourceTemplate": "docker"
+    }
+  ],
   "packageRules": [
     {
       "description": "Built and pinned by its own CI run, by commit tag and digest; a bump is a deliberate release",
@@ -35,7 +60,8 @@
         "syncthing/syncthing",
         "vaultwarden/server",
         "ghcr.io/tautulli/tautulli",
-        "ghcr.io/tensorchord/cloudnative-vectorchord"
+        "ghcr.io/tensorchord/cloudnative-vectorchord",
+        "ghcr.io/immich-app/immich-server"
       ],
       "addLabels": [
         "stateful"
@@ -49,6 +75,13 @@
       ],
       "groupName": "own images",
       "automerge": false
+    },
+    {
+      "description": "Tags are <Postgres major>-<VectorChord version>. Hold the Postgres major and offer VectorChord releases only; a Postgres major is a dump and restore, never a tag bump",
+      "matchPackageNames": [
+        "ghcr.io/tensorchord/cloudnative-vectorchord"
+      ],
+      "versioning": "regex:^(?<compatibility>\\d+)-(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$"
     }
   ]
 }

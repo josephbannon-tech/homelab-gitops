@@ -7,7 +7,7 @@ immich:
       containers:
         main:
           image:
-            tag: v3.2.0
+            tag: v3.4.3
 
   immich:
     # Prometheus metrics on :8081 (server) / :8082 (microservices); scraped by

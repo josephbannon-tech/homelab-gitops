@@ -1,0 +1,172 @@
+# Nightly backup of Tautulli's watch history to the NAS.
+#
+# The history database is the one thing here that cannot be rebuilt: Plex
+# keeps its own play state, but the per-user, per-stream record (who watched
+# what, on which player, direct play or transcode) exists only in
+# tautulli.db. Until this job the volume was "lossy by design", and an image
+# bump on 2027-01-01 needed a hand copy first.
+#
+# Two containers, one shared emptyDir (the vaultwarden pattern):
+#   1. init "dump": SQLite online backup of tautulli.db (the server runs in
+#      WAL mode and keeps writing; a plain file copy can be torn, the online
+#      backup cannot), PRAGMA integrity_check on the copy, then a tar of the
+#      copy and config.ini. cache/, logs/, exports/, newsletters/ and
+#      Tautulli's own backups/ folder stay out: derivable, or copies of what
+#      is already in the archive.
+#   2. "ship": streams the archive over SSH to a forced command on the NAS
+#      (nas-backup-receive.sh tautulli). The NAS verifies the tarball and
+#      only then writes
+#      backup_last_success_timestamp_seconds{name="tautulli-backup"}, so
+#      BackupHeartbeatStale covers the whole chain with no new rule.
+#
+# What is in the archive: watch history (usernames, titles, client IPs) and
+# config.ini, which holds the Tautulli API key, the Plex token and the web
+# password hash. The NAS stores it root-only.
+# 03:00: after the other nightly archives, before the off-site run (03:15).
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: tautulli-backup
+  namespace: monitoring
+  labels:
+    app: tautulli
+spec:
+  schedule: "0 3 * * *"
+  timeZone: "Europe/London"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 600
+      template:
+        metadata:
+          # Not app=tautulli: these pods must not match the Service selector.
+          labels:
+            app: tautulli-backup
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          securityContext:
+            seccompProfile:
+              type: RuntimeDefault
+          initContainers:
+            - name: dump
+              # Standard library only (sqlite3, tarfile). Same tag and digest
+              # as the vaultwarden dump container.
+              image: python:3.15-alpine3.24@sha256:8dd93c7c85ffa0a934cdbc771f47a0ed90866abb0a0a06ecc3a158764db1d9f1
+              imagePullPolicy: IfNotPresent
+              command: ["python3", "-c"]
+              args:
+                - |
+                  import os, sqlite3, sys, tarfile, time
+                  SRC, OUT = "/config", "/work"
+                  stamp = time.strftime("%Y%m%d-%H%M")
+                  copy = os.path.join(OUT, "tautulli.db")
+                  src = sqlite3.connect("file:%s/tautulli.db?mode=ro" % SRC, uri=True)
+                  dst = sqlite3.connect(copy)
+                  src.backup(dst)
+                  src.close()
+                  verdict = dst.execute("PRAGMA integrity_check").fetchone()[0]
+                  plays = dst.execute("SELECT count(*) FROM session_history").fetchone()[0]
+                  dst.close()
+                  if verdict != "ok":
+                      sys.exit("dump: integrity_check on the copy returned %r, aborting" % verdict)
+                  name = "tautulli-%s.tar.gz" % stamp
+                  with tarfile.open(os.path.join(OUT, name), "w:gz") as tar:
+                      tar.add(copy, arcname="tautulli.db")
+                      tar.add(os.path.join(SRC, "config.ini"), arcname="config.ini")
+                  os.remove(copy)
+                  with open(os.path.join(OUT, "STAMP"), "w") as fh:
+                      fh.write(stamp)
+                  print("dump: %s, %d bytes, %d history rows" % (
+                      name, os.path.getsize(os.path.join(OUT, name)), plays))
+              env:
+                - name: TZ
+                  value: "Europe/London"
+              # uid 1000 is the user the Tautulli process runs as; the files
+              # are 0664 under it.
+              securityContext:
+                runAsNonRoot: true
+                runAsUser: 1000
+                runAsGroup: 1000
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+                limits:
+                  cpu: 500m
+                  memory: 256Mi
+              volumeMounts:
+                - name: config
+                  mountPath: /config
+                  readOnly: true
+                - name: work
+                  mountPath: /work
+          containers:
+            - name: ship
+              # Alpine + OpenSSH client (same image and digest as the other
+              # backup jobs).
+              image: ghcr.io/josephbannon-tech/homelab-gitops/ssh-ship:latest@sha256:ba78eda0112428d1f510b2425bf88a4a995c60c9a816e116280f21c3272f6e85
+              imagePullPolicy: IfNotPresent
+              command: ["/bin/sh", "-c"]
+              args:
+                - |
+                  set -eu
+                  STAMP=$(cat /work/STAMP)
+                  ssh -i /ssh/id_ed25519 \
+                      -o UserKnownHostsFile=/ssh/known_hosts \
+                      -o StrictHostKeyChecking=yes \
+                      -o IdentitiesOnly=yes \
+                      -o BatchMode=yes \
+                      root@192.168.0.201 "$STAMP" \
+                      < "/work/tautulli-${STAMP}.tar.gz"
+              env:
+                - name: HOME
+                  value: /tmp
+              # Root inside the container: the OpenSSH client fatals on a uid
+              # with no passwd entry and the key must be 0400. Caps dropped,
+              # read-only rootfs, no Tautulli volume mounted here.
+              securityContext:
+                runAsUser: 0
+                runAsGroup: 0
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+                limits:
+                  cpu: 500m
+                  memory: 256Mi
+              volumeMounts:
+                - name: work
+                  mountPath: /work
+                  readOnly: true
+                - name: ssh
+                  mountPath: /ssh
+                  readOnly: true
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: config
+              persistentVolumeClaim:
+                claimName: tautulli-config
+                readOnly: true
+            - name: work
+              emptyDir:
+                sizeLimit: 1Gi
+            - name: tmp
+              emptyDir:
+                sizeLimit: 16Mi
+            - name: ssh
+              secret:
+                secretName: tautulli-backup-ssh
+                defaultMode: 0400

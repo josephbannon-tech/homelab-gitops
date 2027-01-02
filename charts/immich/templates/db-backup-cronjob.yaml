@@ -39,7 +39,7 @@ spec:
               type: RuntimeDefault
           initContainers:
             - name: dump
-              image: ghcr.io/tensorchord/cloudnative-vectorchord:17-0.4.3
+              image: ghcr.io/tensorchord/cloudnative-vectorchord:17-0.5.3
               imagePullPolicy: IfNotPresent
               command: ["/bin/sh", "-c"]
               args:
